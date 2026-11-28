@@ -1,0 +1,409 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import {
+  CheckCircle2,
+  ExternalLink,
+  KeyRound,
+  LogOut,
+  RefreshCw,
+  Shield,
+  X,
+} from "lucide-react";
+import type {
+  PublikGateStatus,
+  PublikModelInfo,
+  PublikWalletSummary,
+} from "@/types/openspy";
+
+interface SettingsModalProps {
+  open: boolean;
+  onClose: () => void;
+  wallet: PublikWalletSummary;
+  selectedModel: string | null;
+  onSelectModel: (model: string | null) => void;
+  onStatusUpdate: (status: PublikGateStatus) => void;
+}
+
+export function SettingsModal({
+  open,
+  onClose,
+  wallet,
+  selectedModel,
+  onSelectModel,
+  onStatusUpdate,
+}: SettingsModalProps) {
+  const [apiKey, setApiKey] = useState("");
+  const [baseURL, setBaseURL] = useState(
+    wallet.customBaseUrl || "https://publikhq.com/api/v1"
+  );
+  const [models, setModels] = useState<PublikModelInfo[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setError(null);
+    setSavedNotice(null);
+    setBaseURL(wallet.customBaseUrl || "https://publikhq.com/api/v1");
+    setLoadingModels(true);
+    fetch("/api/publik/models", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((data: { models?: PublikModelInfo[] }) => {
+        if (Array.isArray(data.models)) {
+          setModels(data.models);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setLoadingModels(false));
+  }, [open, wallet.customBaseUrl]);
+
+  if (!open) return null;
+
+  const refreshWallet = async () => {
+    try {
+      const res = await fetch("/api/publik/status", { cache: "no-store" });
+      if (res.ok) {
+        const next = (await res.json()) as PublikGateStatus;
+        onStatusUpdate(next);
+      }
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleSaveCustomKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSavedNotice(null);
+    if (!apiKey.trim()) {
+      setError("Enter a custom API key to override.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const res = await fetch("/api/publik/settings", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "save_own_key",
+          apiKey: apiKey.trim(),
+          baseURL: baseURL.trim() || "https://publikhq.com/api/v1",
+          modelOverride: selectedModel,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json?.error?.message || "Failed to save API key.");
+      } else {
+        onStatusUpdate(json as PublikGateStatus);
+        setApiKey("");
+        setSavedNotice("Custom API key saved in secure HttpOnly cookie.");
+      }
+    } catch {
+      setError("Network error while saving settings.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleClearCustomKey = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/publik/settings", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "clear_own_key" }),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as PublikGateStatus;
+        onStatusUpdate(json);
+        setSavedNotice("Reverted to Publik session credentials.");
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggleTelemetry = async (enabled: boolean) => {
+    const res = await fetch("/api/publik/settings", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        action: "set_telemetry",
+        telemetryEnabled: enabled,
+      }),
+    });
+    if (res.ok) {
+      const json = (await res.json()) as PublikGateStatus;
+      onStatusUpdate(json);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setSaving(true);
+    try {
+      const res = await fetch("/api/publik/settings", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "sign_out" }),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as PublikGateStatus;
+        onStatusUpdate(json);
+        onClose();
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const usagePercent =
+    typeof wallet.used_percent === "number"
+      ? wallet.used_percent
+      : typeof wallet.prepaid_remaining_percent === "number"
+        ? 100 - wallet.prepaid_remaining_percent
+        : null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto openspy-scroll rounded-2xl border border-slate-700/50 bg-[#0b1018] p-6 shadow-2xl space-y-5">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-slate-100">
+              Publik Account &amp; Recon Settings
+            </h2>
+            <p className="text-xs text-slate-400">
+              Per-visitor credentials are stored safely in HttpOnly cookies.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border border-slate-800 p-1.5 text-slate-400 hover:text-white cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Publik Wallet Usage Share (NO dollar/cent amounts) */}
+        <div className="rounded-xl border border-slate-800 bg-[#06090f] p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-mono text-cyan-300 tracking-wider">
+              PUBLIK USAGE SHARE
+            </span>
+            <button
+              type="button"
+              onClick={refreshWallet}
+              className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-400 hover:text-slate-200 cursor-pointer"
+            >
+              <RefreshCw className="h-3 w-3" />
+              Refresh
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <div>
+              <div className="text-slate-500 text-[10px] font-mono">
+                ACCOUNT
+              </div>
+              <div className="text-slate-100 font-medium mt-0.5">
+                {wallet.handle
+                  ? `@${wallet.handle}`
+                  : wallet.hasCustomKey
+                    ? "Custom Key Active"
+                    : "Publik Session"}
+              </div>
+            </div>
+            <div>
+              <div className="text-slate-500 text-[10px] font-mono">PLAN</div>
+              <div className="text-slate-100 font-medium mt-0.5">
+                {wallet.planLabel ||
+                  (wallet.planKind === "pack" ? "Prepaid Pack" : "Standard")}
+              </div>
+            </div>
+          </div>
+
+          {typeof wallet.used_percent === "number" && (
+            <div>
+              <div className="flex justify-between text-[11px] font-mono text-slate-300 mb-1">
+                <span>Monthly / Trial Used</span>
+                <span>{wallet.used_percent.toFixed(1)}%</span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full bg-cyan-400"
+                  style={{ width: `${Math.min(100, wallet.used_percent)}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {typeof wallet.prepaid_remaining_percent === "number" && (
+            <div>
+              <div className="flex justify-between text-[11px] font-mono text-slate-300 mb-1">
+                <span>Prepaid Remaining</span>
+                <span>{wallet.prepaid_remaining_percent}%</span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full bg-emerald-400"
+                  style={{
+                    width: `${Math.min(100, wallet.prepaid_remaining_percent)}%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {usagePercent === null && (
+            <p className="text-[11px] text-slate-400">
+              Usage percentage will appear here when linked to an active Publik
+              plan or prepaid pack.
+            </p>
+          )}
+
+          {wallet.ai_providers.length > 0 && (
+            <div className="text-[10px] text-slate-400">
+              AI providers via Publik:{" "}
+              <span className="text-slate-300">
+                {wallet.ai_providers.join(", ")}
+              </span>
+            </div>
+          )}
+
+          {wallet.top_up_url && (
+            <a
+              href={wallet.top_up_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-cyan-300 hover:text-cyan-200"
+            >
+              <span>Manage Publik Wallet &amp; Plan</span>
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          )}
+        </div>
+
+        {/* Model Selection (Tiers + GET /api/v1/models) */}
+        <div className="rounded-xl border border-slate-800 bg-[#06090f] p-4 space-y-2">
+          <div className="flex items-center justify-between">
+            <label className="text-[11px] font-mono text-slate-300">
+              VISION MODEL OVERRIDE
+            </label>
+            {loadingModels && (
+              <span className="text-[10px] font-mono text-slate-500">
+                Loading /models...
+              </span>
+            )}
+          </div>
+          <select
+            value={selectedModel || ""}
+            onChange={(e) => onSelectModel(e.target.value || null)}
+            className="w-full rounded-lg border border-slate-700 bg-[#0b1018] px-3 py-2 text-xs font-mono text-slate-100 focus:border-cyan-400 focus:outline-none"
+          >
+            <option value="">
+              Auto by Recon Mode (publik-balanced / publik-smart)
+            </option>
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.id} {m.isTier ? "(Publik Tier)" : ""}
+              </option>
+            ))}
+          </select>
+          <p className="text-[10px] text-slate-500">
+            Uses Publik tiers (publik-fast, publik-balanced, publik-smart) or
+            exact vendor/model IDs returned by GET /api/v1/models.
+          </p>
+        </div>
+
+        {/* Custom API Key Override */}
+        <form
+          onSubmit={handleSaveCustomKey}
+          className="rounded-xl border border-slate-800 bg-[#06090f] p-4 space-y-3"
+        >
+          <div className="flex items-center justify-between">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-slate-300">
+              <KeyRound className="h-3.5 w-3.5 text-cyan-300" />
+              USE MY OWN API KEY
+            </span>
+            {wallet.hasCustomKey && (
+              <button
+                type="button"
+                onClick={handleClearCustomKey}
+                disabled={saving}
+                className="text-[11px] font-mono text-amber-300 hover:text-amber-200 cursor-pointer"
+              >
+                Clear Custom Key
+              </button>
+            )}
+          </div>
+
+          <input
+            type="password"
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            placeholder={
+              wallet.hasCustomKey
+                ? "Custom key active (enter new key to replace)"
+                : "pk_live_... or OpenAI-compatible key"
+            }
+            className="w-full rounded-lg border border-slate-700 bg-[#0b1018] px-3 py-2 text-xs font-mono text-slate-100 placeholder:text-slate-600 focus:border-cyan-400 focus:outline-none"
+          />
+
+          <input
+            type="url"
+            value={baseURL}
+            onChange={(e) => setBaseURL(e.target.value)}
+            placeholder="https://publikhq.com/api/v1"
+            className="w-full rounded-lg border border-slate-700 bg-[#0b1018] px-3 py-2 text-xs font-mono text-slate-100 placeholder:text-slate-600 focus:border-cyan-400 focus:outline-none"
+          />
+
+          {error && <p className="text-xs text-rose-400">{error}</p>}
+          {savedNotice && (
+            <p className="flex items-center gap-1.5 text-xs text-emerald-300">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              {savedNotice}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={saving}
+            className="w-full rounded-lg bg-cyan-400 px-3 py-2 text-xs font-semibold text-[#05070b] transition hover:bg-cyan-300 cursor-pointer disabled:opacity-50"
+          >
+            {saving ? "Saving..." : "Save Custom Key"}
+          </button>
+        </form>
+
+        {/* Telemetry & Sign Out */}
+        <div className="flex items-center justify-between gap-3 pt-1">
+          <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={wallet.telemetryEnabled}
+              onChange={(e) => handleToggleTelemetry(e.target.checked)}
+              className="accent-cyan-400"
+            />
+            <Shield className="h-3.5 w-3.5 text-slate-400" />
+            <span>Anonymous Publik usage count</span>
+          </label>
+
+          <button
+            type="button"
+            onClick={handleSignOut}
+            disabled={saving}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-300 hover:bg-rose-500/20 cursor-pointer"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span>Disconnect</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

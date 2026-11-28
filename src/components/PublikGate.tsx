@@ -1,0 +1,284 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import {
+  Compass,
+  ExternalLink,
+  KeyRound,
+  RefreshCw,
+  ShieldCheck,
+} from "lucide-react";
+import type { PublikGateStatus } from "@/types/openspy";
+
+interface PublikGateProps {
+  status: PublikGateStatus;
+  onStatusChange: (next: PublikGateStatus) => void;
+}
+
+const POLL_INTERVAL_MS = 3_000;
+const POLL_MAX_MS = 10 * 60 * 1000;
+
+export function PublikGate({ status, onStatusChange }: PublikGateProps) {
+  const [waiting, setWaiting] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [showOwnKeyForm, setShowOwnKeyForm] = useState(false);
+  const [apiKey, setApiKey] = useState("");
+  const [baseURL, setBaseURL] = useState("https://publikhq.com/api/v1");
+  const [savingKey, setSavingKey] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollStopAtRef = useRef<number>(0);
+
+  useEffect(() => {
+    return () => {
+      if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+    };
+  }, []);
+
+  const pollStatusOnce = async (): Promise<boolean> => {
+    try {
+      const res = await fetch("/api/publik/status", { cache: "no-store" });
+      if (!res.ok) return false;
+      const next = (await res.json()) as PublikGateStatus;
+      onStatusChange(next);
+      return next.authenticated;
+    } catch {
+      return false;
+    }
+  };
+
+  const startPolling = () => {
+    if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+    setWaiting(true);
+    setNote("Waiting for you to finish signing in on Publik...");
+    pollStopAtRef.current = Date.now() + POLL_MAX_MS;
+
+    const tick = async () => {
+      const done = await pollStatusOnce();
+      if (done) {
+        setWaiting(false);
+        return;
+      }
+      if (Date.now() < pollStopAtRef.current) {
+        pollTimerRef.current = setTimeout(tick, POLL_INTERVAL_MS);
+      } else {
+        setWaiting(false);
+        setNote(
+          "No sign-in detected after 10 minutes. Click Sign in with publik to try again."
+        );
+      }
+    };
+
+    pollTimerRef.current = setTimeout(tick, POLL_INTERVAL_MS);
+  };
+
+  const handleSignInClick = () => {
+    if (!status.claimUrl) return;
+    const target = new URL(status.claimUrl);
+    if (typeof window !== "undefined") {
+      target.searchParams.set("return_to", window.location.href);
+      window.open(target.toString(), "_blank", "noopener,noreferrer");
+    }
+    startPolling();
+  };
+
+  const handleRetry = async () => {
+    setRetrying(true);
+    setNote(null);
+    await pollStatusOnce();
+    setRetrying(false);
+  };
+
+  const handleSaveOwnKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    if (!apiKey.trim()) {
+      setFormError("Enter an API key to continue.");
+      return;
+    }
+
+    setSavingKey(true);
+    try {
+      const res = await fetch("/api/publik/settings", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "save_own_key",
+          apiKey: apiKey.trim(),
+          baseURL: baseURL.trim() || "https://publikhq.com/api/v1",
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setFormError(json?.error?.message || "Failed to save key.");
+      } else {
+        onStatusChange(json as PublikGateStatus);
+      }
+    } catch {
+      setFormError("Network error while saving key.");
+    } finally {
+      setSavingKey(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#05070b] px-4 py-8 overflow-y-auto">
+      {/* Subtle orbital horizon rings */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 overflow-hidden"
+      >
+        <div className="absolute left-1/2 top-[58%] -translate-x-1/2 -translate-y-1/2 w-[1100px] h-[1100px] rounded-full border border-cyan-500/10 bg-[radial-gradient(circle_at_50%_20%,rgba(14,116,144,0.14),transparent_60%)]" />
+        <div className="absolute left-1/2 top-[58%] -translate-x-1/2 -translate-y-1/2 w-[780px] h-[780px] rounded-full border border-slate-500/10" />
+      </div>
+
+      <div className="relative z-10 w-full max-w-md rounded-2xl border border-slate-700/40 bg-[#0b1018]/92 backdrop-blur-xl p-7 shadow-2xl">
+        <div className="flex items-center justify-between mb-6">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-cyan-400/35 bg-cyan-500/10 text-cyan-300">
+              <Compass className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-base font-semibold tracking-wider text-slate-100 font-mono">
+                OPENSPY
+              </h1>
+              <p className="text-[11px] text-slate-400 tracking-wide">
+                PUBLIC SPOT &amp; LANDMARK RECON
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-mono text-emerald-300">
+            <ShieldCheck className="h-3 w-3" />
+            ANTI-DOXXING
+          </span>
+        </div>
+
+        <div className="rounded-xl border border-slate-800 bg-[#070a10]/80 p-4 mb-5">
+          <h2 className="text-sm font-medium text-slate-100 mb-1.5">
+            Sign in with publik
+          </h2>
+          {status.state === "unreachable" ? (
+            <p className="text-xs text-amber-300/90 leading-relaxed">
+              {status.message ||
+                "publik is not reachable. Check your connection."}
+            </p>
+          ) : status.state === "needs_setup" ? (
+            <p className="text-xs text-slate-300 leading-relaxed">
+              This instance does not have a Publik app token (
+              <code className="font-mono text-cyan-300">
+                publik-app-token.txt
+              </code>{" "}
+              or{" "}
+              <code className="font-mono text-cyan-300">PUBLIK_APP_TOKEN</code>
+              ) configured yet. Configure the app token or enter your own
+              Publik / OpenAI-compatible API key below.
+            </p>
+          ) : (
+            <p className="text-xs text-slate-300 leading-relaxed">
+              OpenSpy runs 100% free with your Publik account. Click{" "}
+              <strong className="text-slate-100">Sign in with publik</strong>,
+              approve in your browser, and the 3D satellite globe will unlock
+              automatically.
+            </p>
+          )}
+          {note && (
+            <p className="mt-2.5 text-[11px] font-mono text-cyan-300">
+              {note}
+            </p>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-2.5">
+          {status.state === "sign_in" && status.claimUrl && (
+            <button
+              type="button"
+              onClick={handleSignInClick}
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-400 px-4 py-2.5 text-sm font-semibold text-[#05070b] transition hover:bg-cyan-300 cursor-pointer"
+            >
+              <span>
+                {waiting ? "Waiting for Publik Sign-In..." : "Sign in with publik"}
+              </span>
+              <ExternalLink className="h-4 w-4" />
+            </button>
+          )}
+
+          {(status.state === "unreachable" ||
+            status.state === "needs_setup" ||
+            waiting) && (
+            <button
+              type="button"
+              onClick={handleRetry}
+              disabled={retrying}
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-800/70 px-4 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${retrying ? "animate-spin" : ""}`}
+              />
+              <span>{retrying ? "Checking..." : "Retry"}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setShowOwnKeyForm((v) => !v)}
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-800 bg-transparent px-4 py-2 text-xs text-slate-400 transition hover:border-slate-700 hover:text-slate-200 cursor-pointer"
+          >
+            <KeyRound className="h-3.5 w-3.5" />
+            <span>
+              {showOwnKeyForm ? "Hide custom key" : "Use my own API key"}
+            </span>
+          </button>
+        </div>
+
+        {showOwnKeyForm && (
+          <form
+            onSubmit={handleSaveOwnKey}
+            className="mt-4 space-y-3 rounded-xl border border-slate-800 bg-[#070a10] p-4"
+          >
+            <div>
+              <label className="block text-[11px] font-mono text-slate-400 mb-1">
+                API KEY (OVERRIDES SERVER ENV)
+              </label>
+              <input
+                type="password"
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder="pk_live_... or provider key"
+                className="w-full rounded-lg border border-slate-700/80 bg-[#0b1018] px-3 py-2 text-xs font-mono text-slate-100 placeholder:text-slate-600 focus:border-cyan-400 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-mono text-slate-400 mb-1">
+                BASE URL
+              </label>
+              <input
+                type="url"
+                value={baseURL}
+                onChange={(e) => setBaseURL(e.target.value)}
+                className="w-full rounded-lg border border-slate-700/80 bg-[#0b1018] px-3 py-2 text-xs font-mono text-slate-100 focus:border-cyan-400 focus:outline-none"
+              />
+            </div>
+            {formError && (
+              <p className="text-xs text-rose-400">{formError}</p>
+            )}
+            <button
+              type="submit"
+              disabled={savingKey}
+              className="w-full rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-[#05070b] transition hover:bg-white cursor-pointer disabled:opacity-50"
+            >
+              {savingKey ? "Connecting..." : "Save Key & Enter Globe"}
+            </button>
+          </form>
+        )}
+
+        <p className="mt-5 text-[11px] text-slate-500 leading-relaxed">
+          Built strictly as an anti-gatekeeping travel, landmark &amp; public
+          spot finder. Faces are blurred locally in your browser before
+          analysis; private residential interiors are refused.
+        </p>
+      </div>
+    </div>
+  );
+}

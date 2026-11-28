@@ -1,0 +1,602 @@
+"use client";
+
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
+import maplibregl from "maplibre-gl";
+import type { CandidateLocation, LocateResult } from "@/types/openspy";
+import { createGeodesicCircleGeoJSON } from "@/lib/geo-utils";
+
+export interface GlobeMapHandle {
+  flyToResult: (result: LocateResult) => void;
+  flyToCandidate: (candidate: CandidateLocation) => void;
+  resetOrbitalView: () => void;
+  captureSnapshot: () => string | null;
+}
+
+interface GlobeMapProps {
+  result: LocateResult | null;
+  activeCandidateRank: number | null;
+  onSelectCandidate?: (candidate: CandidateLocation) => void;
+  isScanning?: boolean;
+}
+
+const GLOBE_STYLE: maplibregl.StyleSpecification = {
+  version: 8,
+  projection: { type: "globe" },
+  glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+  sprite: "https://tiles.openfreemap.org/sprites/ofm_f384/ofm",
+  sky: {
+    "sky-color": "#04060a",
+    "sky-horizon-blend": 0.42,
+    "horizon-color": "#0e293d",
+    "horizon-fog-blend": 0.55,
+    "fog-color": "#071019",
+    "fog-ground-blend": 0.3,
+    "atmosphere-blend": [
+      "interpolate",
+      ["linear"],
+      ["zoom"],
+      0,
+      0.95,
+      6,
+      0.55,
+      11,
+      0,
+    ],
+  },
+  sources: {
+    "arcgis-satellite": {
+      type: "raster",
+      tiles: [
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      ],
+      tileSize: 256,
+      maxzoom: 19,
+      attribution: "Imagery © Esri, Maxar, Earthstar Geographics",
+    },
+    openmaptiles: {
+      type: "vector",
+      url: "https://tiles.openfreemap.org/planet",
+      attribution: "© OpenFreeMap © OpenStreetMap",
+    },
+  },
+  layers: [
+    {
+      id: "satellite-imagery",
+      type: "raster",
+      source: "arcgis-satellite",
+      paint: {
+        "raster-saturation": -0.06,
+        "raster-contrast": 0.06,
+      },
+    },
+    {
+      id: "boundary-state",
+      type: "line",
+      source: "openmaptiles",
+      "source-layer": "boundary",
+      minzoom: 4,
+      filter: [
+        "all",
+        [">=", ["get", "admin_level"], 3],
+        ["<=", ["get", "admin_level"], 6],
+        ["!=", ["get", "maritime"], 1],
+      ],
+      paint: {
+        "line-color": "rgba(148, 163, 184, 0.28)",
+        "line-dasharray": [2, 2],
+        "line-width": 1,
+      },
+    },
+    {
+      id: "boundary-country",
+      type: "line",
+      source: "openmaptiles",
+      "source-layer": "boundary",
+      filter: [
+        "all",
+        ["==", ["get", "admin_level"], 2],
+        ["!=", ["get", "maritime"], 1],
+      ],
+      paint: {
+        "line-color": "rgba(34, 211, 238, 0.36)",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 1, 0.7, 6, 1.4],
+      },
+    },
+    {
+      id: "building-3d",
+      type: "fill-extrusion",
+      source: "openmaptiles",
+      "source-layer": "building",
+      minzoom: 14,
+      filter: ["!", ["has", "hide_3d"]],
+      paint: {
+        "fill-extrusion-base": ["get", "render_min_height"],
+        "fill-extrusion-height": ["get", "render_height"],
+        "fill-extrusion-color": "rgba(203, 213, 225, 0.72)",
+        "fill-extrusion-opacity": 0.56,
+      },
+    },
+    {
+      id: "road-label",
+      type: "symbol",
+      source: "openmaptiles",
+      "source-layer": "transportation_name",
+      minzoom: 13,
+      layout: {
+        "symbol-placement": "line",
+        "text-field": [
+          "coalesce",
+          ["get", "name:latin"],
+          ["get", "name_en"],
+          ["get", "name"],
+        ],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 11,
+      },
+      paint: {
+        "text-color": "#e2e8f0",
+        "text-halo-color": "rgba(6, 8, 12, 0.9)",
+        "text-halo-width": 1.4,
+      },
+    },
+    {
+      id: "label-city",
+      type: "symbol",
+      source: "openmaptiles",
+      "source-layer": "place",
+      minzoom: 3,
+      filter: ["==", ["get", "class"], "city"],
+      layout: {
+        "text-field": [
+          "coalesce",
+          ["get", "name_en"],
+          ["get", "name:latin"],
+          ["get", "name"],
+        ],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 3, 10, 10, 15],
+        "text-max-width": 8,
+      },
+      paint: {
+        "text-color": "#f1f5f9",
+        "text-halo-color": "rgba(6, 8, 12, 0.88)",
+        "text-halo-width": 1.4,
+      },
+    },
+    {
+      id: "label-country",
+      type: "symbol",
+      source: "openmaptiles",
+      "source-layer": "place",
+      minzoom: 1,
+      maxzoom: 7,
+      filter: [
+        "all",
+        ["==", ["get", "class"], "country"],
+        ["<=", ["get", "rank"], 2],
+      ],
+      layout: {
+        "text-field": [
+          "coalesce",
+          ["get", "name_en"],
+          ["get", "name:latin"],
+          ["get", "name"],
+        ],
+        "text-font": ["Noto Sans Bold"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 1, 9, 5, 14],
+        "text-transform": "uppercase",
+        "text-letter-spacing": 0.12,
+      },
+      paint: {
+        "text-color": "rgba(226, 232, 240, 0.82)",
+        "text-halo-color": "rgba(6, 8, 12, 0.9)",
+        "text-halo-width": 1.5,
+      },
+    },
+  ],
+};
+
+const EMPTY_FC: GeoJSON.FeatureCollection = {
+  type: "FeatureCollection",
+  features: [],
+};
+
+export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
+  function GlobeMap(
+    { result, activeCandidateRank, onSelectCandidate, isScanning },
+    ref
+  ) {
+    const containerRef = useRef<HTMLDivElement | null>(null);
+    const mapRef = useRef<maplibregl.Map | null>(null);
+    const markersRef = useRef<maplibregl.Marker[]>([]);
+    const idleSpinRef = useRef<boolean>(true);
+    const [mapReady, setMapReady] = useState(false);
+
+    const clearMarkers = () => {
+      for (const m of markersRef.current) {
+        m.remove();
+      }
+      markersRef.current = [];
+    };
+
+    const updateGeoOverlays = (res: LocateResult | null) => {
+      const map = mapRef.current;
+      if (!map || !map.isStyleLoaded()) return;
+
+      const radarSrc = map.getSource("openspy-radar") as
+        | maplibregl.GeoJSONSource
+        | undefined;
+      const arcsSrc = map.getSource("openspy-arcs") as
+        | maplibregl.GeoJSONSource
+        | undefined;
+
+      if (!res || res.status === "refused_private") {
+        radarSrc?.setData(EMPTY_FC);
+        arcsSrc?.setData(EMPTY_FC);
+        return;
+      }
+
+      if (res.confidence_tier === "neighborhood_radius") {
+        const circle = createGeodesicCircleGeoJSON(
+          res.lng,
+          res.lat,
+          Math.max(2000, Math.min(15000, res.radius_meters))
+        );
+        radarSrc?.setData({
+          type: "FeatureCollection",
+          features: [circle],
+        });
+        arcsSrc?.setData(EMPTY_FC);
+      } else if (res.confidence_tier === "verified_pin") {
+        const ring = createGeodesicCircleGeoJSON(
+          res.lng,
+          res.lat,
+          Math.max(40, Math.min(100, res.radius_meters || 65))
+        );
+        radarSrc?.setData({
+          type: "FeatureCollection",
+          features: [ring],
+        });
+        arcsSrc?.setData(EMPTY_FC);
+      } else {
+        // regional_candidates: draw soft uncertainty circles around top 3 + connecting lines
+        const circles = res.candidates.map((c) =>
+          createGeodesicCircleGeoJSON(c.lng, c.lat, 35_000)
+        );
+        radarSrc?.setData({
+          type: "FeatureCollection",
+          features: circles,
+        });
+
+        const coords = res.candidates.map((c) => [c.lng, c.lat]);
+        if (coords.length >= 2) {
+          arcsSrc?.setData({
+            type: "FeatureCollection",
+            features: [
+              {
+                type: "Feature",
+                properties: {},
+                geometry: {
+                  type: "LineString",
+                  coordinates: coords,
+                },
+              },
+            ],
+          });
+        } else {
+          arcsSrc?.setData(EMPTY_FC);
+        }
+      }
+    };
+
+    const flyToResultInternal = (res: LocateResult) => {
+      const map = mapRef.current;
+      if (!map || res.status === "refused_private") return;
+      idleSpinRef.current = false;
+
+      if (res.confidence_tier === "verified_pin") {
+        map.flyTo({
+          center: [res.lng, res.lat],
+          zoom: 16.4,
+          pitch: 56,
+          bearing: -18,
+          duration: 3000,
+          essential: true,
+        });
+      } else if (res.confidence_tier === "neighborhood_radius") {
+        const radiusKm = Math.max(2, (res.radius_meters || 5000) / 1000);
+        const zoom = radiusKm <= 3 ? 12.6 : radiusKm <= 7 ? 11.4 : 10.4;
+        map.flyTo({
+          center: [res.lng, res.lat],
+          zoom,
+          pitch: 36,
+          bearing: 0,
+          duration: 2700,
+          essential: true,
+        });
+      } else if (res.candidates.length > 0) {
+        const bounds = new maplibregl.LngLatBounds();
+        for (const c of res.candidates) {
+          if (Number.isFinite(c.lng) && Number.isFinite(c.lat)) {
+            bounds.extend([c.lng, c.lat]);
+          }
+        }
+        if (!bounds.isEmpty()) {
+          const ne = bounds.getNorthEast();
+          const sw = bounds.getSouthWest();
+          const span =
+            Math.abs(ne.lng - sw.lng) + Math.abs(ne.lat - sw.lat);
+          if (span < 0.05) {
+            const top = res.candidates[0]!;
+            map.flyTo({
+              center: [top.lng, top.lat],
+              zoom: 7.5,
+              pitch: 20,
+              duration: 2500,
+              essential: true,
+            });
+          } else {
+            map.fitBounds(bounds, {
+              padding: { top: 120, bottom: 120, left: 390, right: 410 },
+              maxZoom: 7.5,
+              duration: 2600,
+              essential: true,
+            });
+          }
+        }
+      }
+    };
+
+    useImperativeHandle(ref, () => ({
+      flyToResult: (res) => {
+        flyToResultInternal(res);
+      },
+      flyToCandidate: (cand) => {
+        const map = mapRef.current;
+        if (!map) return;
+        idleSpinRef.current = false;
+        map.flyTo({
+          center: [cand.lng, cand.lat],
+          zoom: 8.2,
+          pitch: 32,
+          bearing: 0,
+          duration: 2100,
+          essential: true,
+        });
+      },
+      resetOrbitalView: () => {
+        const map = mapRef.current;
+        if (!map) return;
+        idleSpinRef.current = true;
+        map.flyTo({
+          center: [12, 24],
+          zoom: 1.85,
+          pitch: 12,
+          bearing: 0,
+          duration: 2200,
+          essential: true,
+        });
+      },
+      captureSnapshot: () => {
+        const map = mapRef.current;
+        if (!map) return null;
+        try {
+          return map.getCanvas().toDataURL("image/jpeg", 0.9);
+        } catch {
+          return null;
+        }
+      },
+    }));
+
+    useEffect(() => {
+      if (!containerRef.current || mapRef.current) return;
+
+      const map = new maplibregl.Map({
+        container: containerRef.current,
+        style: GLOBE_STYLE,
+        center: [14, 24],
+        zoom: 1.85,
+        pitch: 10,
+        bearing: 0,
+        canvasContextAttributes: {
+          antialias: true,
+          preserveDrawingBuffer: true,
+        },
+        attributionControl: { compact: true },
+      });
+
+      map.addControl(
+        new maplibregl.NavigationControl({ visualizePitch: true }),
+        "bottom-right"
+      );
+
+      map.on("load", () => {
+        map.addSource("openspy-radar", {
+          type: "geojson",
+          data: EMPTY_FC,
+        });
+        map.addSource("openspy-arcs", {
+          type: "geojson",
+          data: EMPTY_FC,
+        });
+
+        map.addLayer({
+          id: "openspy-radar-fill",
+          type: "fill",
+          source: "openspy-radar",
+          paint: {
+            "fill-color": "#22d3ee",
+            "fill-opacity": 0.14,
+          },
+        });
+
+        map.addLayer({
+          id: "openspy-radar-stroke",
+          type: "line",
+          source: "openspy-radar",
+          paint: {
+            "line-color": "#22d3ee",
+            "line-width": 1.8,
+            "line-dasharray": [3, 2],
+            "line-opacity": 0.85,
+          },
+        });
+
+        map.addLayer({
+          id: "openspy-arcs-line",
+          type: "line",
+          source: "openspy-arcs",
+          paint: {
+            "line-color": "#f59e0b",
+            "line-width": 1.4,
+            "line-dasharray": [4, 4],
+            "line-opacity": 0.72,
+          },
+        });
+
+        setMapReady(true);
+      });
+
+      const stopIdle = () => {
+        idleSpinRef.current = false;
+      };
+      map.on("mousedown", stopIdle);
+      map.on("touchstart", stopIdle);
+      map.on("wheel", stopIdle);
+
+      let frameId = 0;
+      let lastTime = performance.now();
+      const tickSpin = (now: number) => {
+        const dt = Math.min(100, now - lastTime);
+        lastTime = now;
+        if (idleSpinRef.current && map.loaded() && !map.isMoving()) {
+          const zoom = map.getZoom();
+          if (zoom < 3.5) {
+            const center = map.getCenter();
+            const speed = isScanning ? 0.016 : 0.0045;
+            map.setCenter([center.lng + dt * speed, center.lat]);
+          }
+        }
+        frameId = requestAnimationFrame(tickSpin);
+      };
+      frameId = requestAnimationFrame(tickSpin);
+
+      mapRef.current = map;
+
+      return () => {
+        cancelAnimationFrame(frameId);
+        clearMarkers();
+        map.remove();
+        mapRef.current = null;
+      };
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    // Render markers & radar overlays whenever result or activeCandidateRank updates
+    useEffect(() => {
+      if (!mapReady || !mapRef.current) return;
+      const map = mapRef.current;
+
+      clearMarkers();
+      updateGeoOverlays(result);
+
+      if (!result || result.status === "refused_private") {
+        return;
+      }
+
+      if (result.confidence_tier === "verified_pin") {
+        map.setPaintProperty("openspy-radar-fill", "fill-color", "#10b981");
+        map.setPaintProperty("openspy-radar-stroke", "line-color", "#10b981");
+
+        const el = document.createElement("div");
+        el.className = "relative flex items-center justify-center";
+        el.innerHTML = `
+          <div class="w-10 h-10 rounded-full border border-emerald-400/70 bg-emerald-500/15 animate-radar-pulse"></div>
+          <div class="absolute w-3.5 h-3.5 rounded-full bg-emerald-400 border-2 border-[#06080c] shadow-[0_0_16px_rgba(16,185,129,0.95)]"></div>
+          <div class="absolute left-5 top-1/2 -translate-y-1/2 whitespace-nowrap px-2 py-0.5 rounded bg-[#090d14]/90 border border-emerald-400/40 text-[11px] font-mono text-emerald-300 shadow-lg">
+            ${escapeHtml(result.spot_name)}
+          </div>
+        `;
+        const marker = new maplibregl.Marker({ element: el, anchor: "center" })
+          .setLngLat([result.lng, result.lat])
+          .addTo(map);
+        markersRef.current.push(marker);
+      } else if (result.confidence_tier === "neighborhood_radius") {
+        map.setPaintProperty("openspy-radar-fill", "fill-color", "#22d3ee");
+        map.setPaintProperty("openspy-radar-stroke", "line-color", "#22d3ee");
+
+        const el = document.createElement("div");
+        el.className = "relative flex items-center justify-center";
+        el.innerHTML = `
+          <div class="w-8 h-8 rounded-full border border-cyan-400/70 bg-cyan-500/15 animate-radar-pulse"></div>
+          <div class="absolute w-3 h-3 rounded-full bg-cyan-400 border-2 border-[#06080c] shadow-[0_0_14px_rgba(34,211,238,0.9)]"></div>
+          <div class="absolute left-5 top-1/2 -translate-y-1/2 whitespace-nowrap px-2 py-0.5 rounded bg-[#090d14]/90 border border-cyan-400/40 text-[11px] font-mono text-cyan-200 shadow-lg">
+            ${escapeHtml(result.city || result.spot_name)} · ${(result.radius_meters / 1000).toFixed(1)} km
+          </div>
+        `;
+        const marker = new maplibregl.Marker({ element: el, anchor: "center" })
+          .setLngLat([result.lng, result.lat])
+          .addTo(map);
+        markersRef.current.push(marker);
+      } else {
+        map.setPaintProperty("openspy-radar-fill", "fill-color", "#f59e0b");
+        map.setPaintProperty("openspy-radar-stroke", "line-color", "#f59e0b");
+
+        for (const cand of result.candidates) {
+          const isSelected = activeCandidateRank === cand.rank;
+          const el = document.createElement("button");
+          el.type = "button";
+          el.className = `group relative flex items-center gap-1.5 px-2 py-1 rounded-md border font-mono text-[11px] transition-all cursor-pointer shadow-lg ${
+            isSelected
+              ? "bg-amber-400 text-[#06080c] border-amber-200 scale-110 font-semibold z-20"
+              : "bg-[#090d14]/90 text-amber-300 border-amber-400/45 hover:border-amber-300"
+          }`;
+          el.innerHTML = `<span>#${cand.rank}</span><span>${cand.probability_percent}%</span>`;
+          el.addEventListener("click", (e) => {
+            e.stopPropagation();
+            onSelectCandidate?.(cand);
+          });
+          const marker = new maplibregl.Marker({ element: el, anchor: "center" })
+            .setLngLat([cand.lng, cand.lat])
+            .addTo(map);
+          markersRef.current.push(marker);
+        }
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [mapReady, result, activeCandidateRank]);
+
+    return (
+      <div className="relative w-full h-full bg-[#04060a]">
+        <div ref={containerRef} className="w-full h-full" />
+        {/* Subtle orbital vignette */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_58%,rgba(4,6,10,0.62)_100%)]"
+        />
+      </div>
+    );
+  }
+);
+
+function escapeHtml(str: string): string {
+  return str.replace(/[&<>"']/g, (c) => {
+    switch (c) {
+      case "&":
+        return "&amp;";
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case '"':
+        return "&quot;";
+      default:
+        return "&#39;";
+    }
+  });
+}

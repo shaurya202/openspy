@@ -1,0 +1,785 @@
+import type {
+  CandidateLocation,
+  ConfidenceTier,
+  LocateResult,
+  ScanMode,
+  SearchSource,
+  VisualClue,
+} from "@/types/openspy";
+import { MODELS, publikSearch, topUpUrlFrom402 } from "@/lib/publik";
+
+const OSM_USER_AGENT = "OpenSpy/0.1.0 (https://github.com/shaurya202/openspy)";
+
+export interface OsmPlace {
+  index: number;
+  query: string;
+  display_name: string;
+  lat: number;
+  lng: number;
+  type: string;
+  className: string;
+  city?: string;
+  region?: string;
+  country?: string;
+  boundingbox?: [number, number, number, number];
+}
+
+export interface Pass1Extraction {
+  is_private_interior: boolean;
+  refusal_reason?: string;
+  scene_summary: string;
+  specificity_assessment:
+    | "landmark_or_signage"
+    | "city_or_district"
+    | "regional_features_only";
+  clues: VisualClue[];
+  search_queries: string[];
+  osm_queries: string[];
+  initial_candidates: Array<{
+    name: string;
+    city: string;
+    region: string;
+    country: string;
+    probability_percent: number;
+    reasoning: string;
+  }>;
+}
+
+interface Pass3Synthesis {
+  confidence_tier: ConfidenceTier;
+  spot_name: string;
+  city: string;
+  region: string;
+  country: string;
+  radius_meters: number;
+  osm_match_index: number | null;
+  fallback_lat?: number;
+  fallback_lng?: number;
+  deduction_summary: string;
+  candidates: Array<{
+    rank: 1 | 2 | 3;
+    name: string;
+    city: string;
+    region: string;
+    country: string;
+    osm_match_index: number | null;
+    fallback_lat?: number;
+    fallback_lng?: number;
+    probability_percent: number;
+    reasoning: string;
+  }>;
+}
+
+export class PaymentRequiredError extends Error {
+  topUpUrl: string | null;
+  constructor(message: string, topUpUrl: string | null) {
+    super(message);
+    this.name = "PaymentRequiredError";
+    this.topUpUrl = topUpUrl;
+  }
+}
+
+export class ModelRefusalOrUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ModelRefusalOrUnavailableError";
+  }
+}
+
+function isSafetyRefusal(text: string): boolean {
+  const lower = text.toLowerCase();
+  const refusalPatterns = [
+    "i cannot help with identifying",
+    "i cannot determine the location",
+    "i'm sorry, i can't",
+    "i am sorry, i cannot",
+    "i cannot assist with locating",
+    "as an ai, i cannot",
+    "for privacy reasons, i cannot",
+    "cannot help geolocate",
+    "unable to assist with identifying the location",
+  ];
+  return refusalPatterns.some((p) => lower.includes(p));
+}
+
+function extractJsonObject<T>(raw: string): T {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1]!.trim() : trimmed;
+
+  const firstBrace = candidate.indexOf("{");
+  const lastBrace = candidate.lastIndexOf("}");
+  if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
+    throw new Error("Model did not return valid JSON structure.");
+  }
+
+  return JSON.parse(candidate.slice(firstBrace, lastBrace + 1)) as T;
+}
+
+async function callChatCompletion(params: {
+  baseURL: string;
+  apiKey: string;
+  model: string;
+  messages: Array<Record<string, unknown>>;
+  temperature?: number;
+  maxTokens?: number;
+}): Promise<string> {
+  const res = await fetch(`${params.baseURL}/chat/completions`, {
+    method: "POST",
+    signal: AbortSignal.timeout(45_000),
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${params.apiKey}`,
+    },
+    body: JSON.stringify({
+      model: params.model,
+      messages: params.messages,
+      temperature: params.temperature ?? 0.2,
+      max_tokens: params.maxTokens ?? 1800,
+    }),
+  });
+
+  const body = (await res.json().catch(() => ({}))) as {
+    choices?: Array<{ message?: { content?: string } }>;
+    error?: { type?: string; message?: string; top_up_url?: string };
+  };
+
+  if (res.status === 402) {
+    const info = topUpUrlFrom402(body);
+    throw new PaymentRequiredError(info.message, info.top_up_url);
+  }
+
+  if (res.status === 400 && body.error?.type === "model_unavailable") {
+    throw new ModelRefusalOrUnavailableError(
+      body.error.message ?? `Model ${params.model} unavailable.`
+    );
+  }
+
+  if (!res.ok) {
+    throw new Error(
+      body.error?.message ?? `Publik chat completion failed (${res.status}).`
+    );
+  }
+
+  const content = body.choices?.[0]?.message?.content;
+  if (!content || typeof content !== "string") {
+    throw new Error("Empty model response.");
+  }
+
+  return content;
+}
+
+const PASS1_SYSTEM_PROMPT = `You are OpenSpy, an expert geography, architecture, and travel-spot educator running an Anti-Gatekeeping Public Spot & Landmark Finder.
+Your sole purpose is to help travelers identify public spaces, beaches, cafés, storefronts, street scenes, rooftops, viewpoints, hiking trails, transit stations, and filming locations.
+
+STRICT PRIVACY & ANTI-DOXXING GUARDRAIL:
+- If the image primarily shows a PRIVATE residential interior (such as a bedroom, private home living room, private bathroom, private backyard with no public landmark, or personal mail/ID cards/documents), you MUST refuse geolocation by returning:
+  { "is_private_interior": true, "refusal_reason": "OpenSpy only analyzes public spaces, landmarks, venues, and outdoor scenes — not private residential interiors or personal documents.", "scene_summary": "...", "specificity_assessment": "regional_features_only", "clues": [], "search_queries": [], "osm_queries": [], "initial_candidates": [] }
+- If the image shows a PUBLIC space (even if people appear in the foreground — faces have been privacy-blurred locally), analyze ONLY the public environment, architecture, signage, and geography!
+
+Return ONLY a single valid JSON object (no prose outside JSON) with this exact schema:
+{
+  "is_private_interior": false,
+  "scene_summary": "1-2 sentence description of the public spot",
+  "specificity_assessment": "landmark_or_signage" | "city_or_district" | "regional_features_only",
+  "clues": [
+    {
+      "category": "Signage & Script" | "Architecture" | "Road & Transit" | "Utility & Poles" | "Vegetation & Biome" | "Sun & Shadow" | "Topography & Coast",
+      "observation": "Exact visual detail observed in the frame",
+      "geographic_signal": "What this implies geographically (country, city, hemisphere, climate, or venue)",
+      "confidence": "high" | "medium" | "low"
+    }
+  ],
+  "search_queries": ["1 to 3 targeted web search queries; quote exact storefront/signage text if legible"],
+  "osm_queries": ["1 to 3 specific OpenStreetMap place, business, landmark, or city/district queries"],
+  "initial_candidates": [
+    {
+      "name": "Specific spot, neighborhood, or region name",
+      "city": "City or nearest town (empty string if broad region)",
+      "region": "State/province/prefecture",
+      "country": "Country",
+      "probability_percent": 60,
+      "reasoning": "Why this candidate fits the visual evidence"
+    }
+  ]
+}
+
+Be deeply analytical: inspect scripts/alphabets, driving side, road paint colors, bollard shapes, utility pole crossarms, roof tile styles, foliage species, sun shadow azimuth, and coastal/mountain profiles.`;
+
+export async function runPass1Vision(params: {
+  baseURL: string;
+  apiKey: string;
+  model: string;
+  imageBase64: string;
+  mimeType: string;
+}): Promise<{
+  extraction: Pass1Extraction;
+  modelUsed: string;
+  fallbackUsed: boolean;
+}> {
+  const imageUrl = params.imageBase64.startsWith("data:")
+    ? params.imageBase64
+    : `data:${params.mimeType};base64,${params.imageBase64}`;
+
+  const messages = [
+    { role: "system", content: PASS1_SYSTEM_PROMPT },
+    {
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: "Analyze all geographic, architectural, linguistic, transit, and environmental clues in this public scene and return the structured JSON.",
+        },
+        {
+          type: "image_url",
+          image_url: { url: imageUrl, detail: "high" },
+        },
+      ],
+    },
+  ];
+
+  let raw = "";
+  let modelUsed = params.model;
+  let fallbackUsed = false;
+
+  try {
+    raw = await callChatCompletion({
+      baseURL: params.baseURL,
+      apiKey: params.apiKey,
+      model: params.model,
+      messages,
+      temperature: 0.15,
+      maxTokens: 1800,
+    });
+
+    if (isSafetyRefusal(raw) && params.model === MODELS.smart) {
+      throw new ModelRefusalOrUnavailableError(
+        "Primary model returned a refusal."
+      );
+    }
+  } catch (err) {
+    if (err instanceof PaymentRequiredError) throw err;
+    if (
+      err instanceof ModelRefusalOrUnavailableError &&
+      params.model !== MODELS.balanced
+    ) {
+      modelUsed = MODELS.balanced;
+      fallbackUsed = true;
+      raw = await callChatCompletion({
+        baseURL: params.baseURL,
+        apiKey: params.apiKey,
+        model: MODELS.balanced,
+        messages,
+        temperature: 0.15,
+        maxTokens: 1800,
+      });
+    } else {
+      throw err;
+    }
+  }
+
+  let extraction: Pass1Extraction;
+  try {
+    extraction = extractJsonObject<Pass1Extraction>(raw);
+  } catch {
+    // If model responded with refusal prose instead of JSON on smart, retry with balanced
+    if (modelUsed === MODELS.smart) {
+      modelUsed = MODELS.balanced;
+      fallbackUsed = true;
+      const retryRaw = await callChatCompletion({
+        baseURL: params.baseURL,
+        apiKey: params.apiKey,
+        model: MODELS.balanced,
+        messages,
+        temperature: 0.15,
+        maxTokens: 1800,
+      });
+      extraction = extractJsonObject<Pass1Extraction>(retryRaw);
+    } else {
+      throw new Error(
+        "Visual analysis returned an unexpected format. Please try another frame."
+      );
+    }
+  }
+
+  return {
+    extraction: {
+      is_private_interior: Boolean(extraction.is_private_interior),
+      refusal_reason: extraction.refusal_reason,
+      scene_summary:
+        extraction.scene_summary || "Public location visual analysis.",
+      specificity_assessment:
+        extraction.specificity_assessment || "regional_features_only",
+      clues: Array.isArray(extraction.clues) ? extraction.clues : [],
+      search_queries: Array.isArray(extraction.search_queries)
+        ? extraction.search_queries.filter(Boolean).slice(0, 3)
+        : [],
+      osm_queries: Array.isArray(extraction.osm_queries)
+        ? extraction.osm_queries.filter(Boolean).slice(0, 3)
+        : [],
+      initial_candidates: Array.isArray(extraction.initial_candidates)
+        ? extraction.initial_candidates.slice(0, 3)
+        : [],
+    },
+    modelUsed,
+    fallbackUsed,
+  };
+}
+
+export async function queryNominatim(query: string): Promise<OsmPlace[]> {
+  const clean = query.trim();
+  if (!clean) return [];
+
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(
+    clean
+  )}&limit=3&addressdetails=1&accept-language=en`;
+
+  try {
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent": OSM_USER_AGENT,
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(7_500),
+    });
+
+    if (!res.ok) return [];
+    const rows = (await res.json()) as Array<{
+      display_name?: string;
+      lat?: string;
+      lon?: string;
+      type?: string;
+      class?: string;
+      boundingbox?: [string, string, string, string];
+      address?: {
+        city?: string;
+        town?: string;
+        village?: string;
+        municipality?: string;
+        state?: string;
+        province?: string;
+        region?: string;
+        country?: string;
+      };
+    }>;
+
+    return rows
+      .filter((r) => r.lat && r.lon && r.display_name)
+      .map((r, idx) => {
+        const bbox = r.boundingbox
+          ? ([
+              Number(r.boundingbox[0]),
+              Number(r.boundingbox[1]),
+              Number(r.boundingbox[2]),
+              Number(r.boundingbox[3]),
+            ] as [number, number, number, number])
+          : undefined;
+        return {
+          index: idx,
+          query: clean,
+          display_name: r.display_name!,
+          lat: Number(r.lat),
+          lng: Number(r.lon),
+          type: r.type || "place",
+          className: r.class || "place",
+          city:
+            r.address?.city ||
+            r.address?.town ||
+            r.address?.village ||
+            r.address?.municipality,
+          region: r.address?.state || r.address?.province || r.address?.region,
+          country: r.address?.country,
+          boundingbox: bbox,
+        };
+      })
+      .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+  } catch {
+    return [];
+  }
+}
+
+export async function queryOverpassNear(
+  lat: number,
+  lng: number,
+  keyword: string
+): Promise<OsmPlace[]> {
+  const clean = keyword.replace(/["\\]/g, "").trim();
+  if (!clean || clean.length < 3) return [];
+
+  const ql = `[out:json][timeout:6];(node(around:3500,${lat},${lng})["name"~"${clean}",i];way(around:3500,${lat},${lng})["name"~"${clean}",i];);out center 3;`;
+
+  try {
+    const res = await fetch("https://overpass-api.de/api/interpreter", {
+      method: "POST",
+      headers: {
+        "User-Agent": OSM_USER_AGENT,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: `data=${encodeURIComponent(ql)}`,
+      signal: AbortSignal.timeout(7_000),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      elements?: Array<{
+        lat?: number;
+        lon?: number;
+        center?: { lat: number; lon: number };
+        tags?: Record<string, string>;
+      }>;
+    };
+
+    return (data.elements ?? [])
+      .map((el, idx) => {
+        const pLat = el.lat ?? el.center?.lat;
+        const pLng = el.lon ?? el.center?.lon;
+        const name = el.tags?.name;
+        if (!pLat || !pLng || !name) return null;
+        return {
+          index: idx,
+          query: clean,
+          display_name: `${name}${
+            el.tags?.["addr:street"] ? `, ${el.tags["addr:street"]}` : ""
+          }`,
+          lat: pLat,
+          lng: pLng,
+          type: el.tags?.amenity || el.tags?.tourism || "poi",
+          className: "overpass_poi",
+        } satisfies OsmPlace;
+      })
+      .filter((x): x is OsmPlace => x !== null);
+  } catch {
+    return [];
+  }
+}
+
+export async function runPass2Grounding(params: {
+  extraction: Pass1Extraction;
+  mode: ScanMode;
+  canUsePublikSearch: boolean;
+  provider: { baseURL: string; apiKey: string };
+}): Promise<{
+  searchSources: SearchSource[];
+  osmPlaces: OsmPlace[];
+}> {
+  const searchSources: SearchSource[] = [];
+  const searchLimit = params.mode === "deep" ? 2 : 1;
+
+  if (params.canUsePublikSearch && params.extraction.search_queries.length > 0) {
+    const queries = params.extraction.search_queries.slice(0, searchLimit);
+    for (const q of queries) {
+      const sr = await publikSearch(params.provider, q, 5);
+      if (sr.paymentRequired) {
+        throw new PaymentRequiredError(
+          sr.paymentRequired.message,
+          sr.paymentRequired.top_up_url
+        );
+      }
+      for (const item of sr.results) {
+        if (!searchSources.some((s) => s.url === item.url)) {
+          searchSources.push({
+            title: item.title,
+            url: item.url,
+            snippet: item.snippet,
+            site: item.site,
+          });
+        }
+      }
+    }
+  }
+
+  // Build deduplicated OSM queries from Pass 1 osm_queries + initial_candidates
+  const osmQuerySet: string[] = [];
+  for (const q of params.extraction.osm_queries) {
+    if (q && !osmQuerySet.includes(q)) osmQuerySet.push(q);
+  }
+  for (const cand of params.extraction.initial_candidates) {
+    const label = [cand.name, cand.city, cand.country]
+      .filter(Boolean)
+      .join(", ");
+    if (label && !osmQuerySet.includes(label)) osmQuerySet.push(label);
+  }
+
+  const osmBatches = await Promise.all(
+    osmQuerySet.slice(0, 4).map((q) => queryNominatim(q))
+  );
+
+  const osmPlaces: OsmPlace[] = [];
+  for (const batch of osmBatches) {
+    for (const place of batch) {
+      if (
+        !osmPlaces.some(
+          (p) =>
+            Math.abs(p.lat - place.lat) < 0.0002 &&
+            Math.abs(p.lng - place.lng) < 0.0002
+        )
+      ) {
+        osmPlaces.push({ ...place, index: osmPlaces.length });
+      }
+    }
+  }
+
+  // In deep mode, if we have a high-confidence city/anchor and a specific signage/POI query, try Overpass
+  if (
+    params.mode === "deep" &&
+    osmPlaces.length > 0 &&
+    params.extraction.specificity_assessment === "landmark_or_signage" &&
+    params.extraction.osm_queries[0]
+  ) {
+    const keyword = params.extraction.osm_queries[0]
+      .split(",")[0]
+      ?.trim();
+    if (keyword) {
+      const overpassHits = await queryOverpassNear(
+        osmPlaces[0]!.lat,
+        osmPlaces[0]!.lng,
+        keyword
+      );
+      for (const hit of overpassHits) {
+        osmPlaces.unshift({ ...hit, index: 0 });
+      }
+      osmPlaces.forEach((p, idx) => {
+        p.index = idx;
+      });
+    }
+  }
+
+  return { searchSources, osmPlaces };
+}
+
+const PASS3_SYSTEM_PROMPT = `You are OpenSpy's Geolocation Verification Engine.
+You MUST enforce strict honesty — NEVER output a fake street-level pin when landmarks/signage are missing!
+Evaluate Pass 1 visual clues, Pass 2 web search snippets, and Pass 2 verified OpenStreetMap (OSM) places, then choose EXACTLY ONE confidence tier:
+
+1. "verified_pin": ONLY when a specific business, landmark, street corner, or venue is confirmed via legible signage, web search match, or direct OSM POI match. Set "radius_meters" between 35 and 95.
+2. "neighborhood_radius": When the city or district is strongly identified (skyline, transit liveries, distinct regional architecture), but the exact block/spot is unverified. Set "radius_meters" between 2000 and 15000.
+3. "regional_candidates": When the photo is a featureless road, beach, forest, or mountain trail with no unique landmark. Return 3 numbered candidates (rank 1, 2, 3) whose probability_percent sums to 100.
+
+CRITICAL COORDINATE GROUNDING RULE:
+- Prefer referencing an index from the provided OSM_PLACES list ("osm_match_index": 0, 1, ...) so coordinates come from verified OpenStreetMap data!
+- Only provide "fallback_lat" / "fallback_lng" if OSM_PLACES has no matching region at all.
+
+Return ONLY valid JSON:
+{
+  "confidence_tier": "verified_pin" | "neighborhood_radius" | "regional_candidates",
+  "spot_name": "Concise human-readable spot or area name",
+  "city": "City or nearest town",
+  "region": "State/province/region",
+  "country": "Country",
+  "radius_meters": 65,
+  "osm_match_index": 0,
+  "fallback_lat": 0,
+  "fallback_lng": 0,
+  "deduction_summary": "2-3 sentence crisp explanation of how the visual clues + grounding locked this tier.",
+  "candidates": [
+    {
+      "rank": 1,
+      "name": "Candidate spot or region",
+      "city": "City",
+      "region": "Region",
+      "country": "Country",
+      "osm_match_index": 0,
+      "fallback_lat": 0,
+      "fallback_lng": 0,
+      "probability_percent": 55,
+      "reasoning": "Why this region/spot matches"
+    }
+  ]
+}`;
+
+export async function runPass3Synthesis(params: {
+  baseURL: string;
+  apiKey: string;
+  mode: ScanMode;
+  modelOverride?: string | null;
+  extraction: Pass1Extraction;
+  searchSources: SearchSource[];
+  osmPlaces: OsmPlace[];
+  modelUsedInPass1: string;
+  fallbackUsed: boolean;
+}): Promise<LocateResult> {
+  const synthModel =
+    params.modelOverride ||
+    (params.mode === "deep" ? MODELS.balanced : MODELS.fast);
+
+  const payload = {
+    scene_summary: params.extraction.scene_summary,
+    specificity_assessment: params.extraction.specificity_assessment,
+    clues: params.extraction.clues,
+    initial_candidates: params.extraction.initial_candidates,
+    web_search_results: params.searchSources.slice(0, 6),
+    osm_places: params.osmPlaces.slice(0, 10).map((p) => ({
+      index: p.index,
+      query: p.query,
+      display_name: p.display_name,
+      lat: p.lat,
+      lng: p.lng,
+      type: p.type,
+      city: p.city,
+      region: p.region,
+      country: p.country,
+    })),
+  };
+
+  let synth: Pass3Synthesis;
+  try {
+    const raw = await callChatCompletion({
+      baseURL: params.baseURL,
+      apiKey: params.apiKey,
+      model: synthModel,
+      messages: [
+        { role: "system", content: PASS3_SYSTEM_PROMPT },
+        { role: "user", content: JSON.stringify(payload) },
+      ],
+      temperature: 0.1,
+      maxTokens: 1200,
+    });
+    synth = extractJsonObject<Pass3Synthesis>(raw);
+    if (
+      synth.confidence_tier !== "verified_pin" &&
+      synth.confidence_tier !== "neighborhood_radius" &&
+      synth.confidence_tier !== "regional_candidates"
+    ) {
+      throw new Error("Missing confidence_tier in Pass 3 output.");
+    }
+  } catch (err) {
+    if (err instanceof PaymentRequiredError) throw err;
+    // Graceful deterministic synthesis fallback from OSM + Pass 1
+    const topOsm = params.osmPlaces[0];
+    const topCand = params.extraction.initial_candidates[0];
+    const tier: ConfidenceTier =
+      params.extraction.specificity_assessment === "landmark_or_signage" &&
+      topOsm
+        ? "verified_pin"
+        : params.extraction.specificity_assessment === "city_or_district"
+          ? "neighborhood_radius"
+          : "regional_candidates";
+
+    synth = {
+      confidence_tier: tier,
+      spot_name: topCand?.name || topOsm?.display_name || "Candidate Region",
+      city: topCand?.city || topOsm?.city || "",
+      region: topCand?.region || topOsm?.region || "",
+      country: topCand?.country || topOsm?.country || "",
+      radius_meters:
+        tier === "verified_pin" ? 75 : tier === "neighborhood_radius" ? 5000 : 35000,
+      osm_match_index: topOsm ? 0 : null,
+      deduction_summary: params.extraction.scene_summary,
+      candidates: params.extraction.initial_candidates.map((c, idx) => ({
+        rank: (idx + 1) as 1 | 2 | 3,
+        name: c.name,
+        city: c.city,
+        region: c.region,
+        country: c.country,
+        osm_match_index: params.osmPlaces[idx] ? idx : null,
+        probability_percent: c.probability_percent,
+        reasoning: c.reasoning,
+      })),
+    };
+  }
+
+  const pickOsm = (idx: number | null | undefined): OsmPlace | null => {
+    if (typeof idx !== "number" || idx < 0 || idx >= params.osmPlaces.length) {
+      return null;
+    }
+    return params.osmPlaces[idx] ?? null;
+  };
+
+  const primaryOsm = pickOsm(synth.osm_match_index) ?? params.osmPlaces[0] ?? null;
+  const lat =
+    primaryOsm?.lat ??
+    (typeof synth.fallback_lat === "number" &&
+    Number.isFinite(synth.fallback_lat) &&
+    synth.fallback_lat !== 0
+      ? synth.fallback_lat
+      : 0);
+  const lng =
+    primaryOsm?.lng ??
+    (typeof synth.fallback_lng === "number" &&
+    Number.isFinite(synth.fallback_lng) &&
+    synth.fallback_lng !== 0
+      ? synth.fallback_lng
+      : 0);
+
+  let tier: ConfidenceTier = synth.confidence_tier;
+  if (
+    tier !== "verified_pin" &&
+    tier !== "neighborhood_radius" &&
+    tier !== "regional_candidates"
+  ) {
+    tier = "regional_candidates";
+  }
+
+  // Enforce honest tier radius bounds
+  let radiusMeters = Number(synth.radius_meters) || 5000;
+  if (tier === "verified_pin") {
+    if (!primaryOsm && params.searchSources.length === 0) {
+      // Never fake a street-level verified pin without OSM or web verification!
+      tier = "neighborhood_radius";
+      radiusMeters = 4500;
+    } else {
+      radiusMeters = Math.min(95, Math.max(25, radiusMeters));
+    }
+  } else if (tier === "neighborhood_radius") {
+    radiusMeters = Math.min(15000, Math.max(2000, radiusMeters));
+  } else {
+    radiusMeters = Math.max(15000, radiusMeters);
+  }
+
+  const candidates: CandidateLocation[] = (synth.candidates ?? [])
+    .slice(0, 3)
+    .map((c, idx) => {
+      const osm = pickOsm(c.osm_match_index) ?? params.osmPlaces[idx] ?? null;
+      const cLat =
+        osm?.lat ??
+        (typeof c.fallback_lat === "number" && Number.isFinite(c.fallback_lat)
+          ? c.fallback_lat
+          : lat);
+      const cLng =
+        osm?.lng ??
+        (typeof c.fallback_lng === "number" && Number.isFinite(c.fallback_lng)
+          ? c.fallback_lng
+          : lng);
+
+      return {
+        rank: ((idx + 1) as 1 | 2 | 3),
+        name: c.name || `Candidate #${idx + 1}`,
+        city: c.city || "",
+        region: c.region || "",
+        country: c.country || "",
+        lat: cLat,
+        lng: cLng,
+        probability_percent: Math.max(
+          1,
+          Math.min(100, Math.round(Number(c.probability_percent) || 33))
+        ),
+        reasoning: c.reasoning || "",
+        osm_verified: Boolean(osm),
+        osm_display_name: osm?.display_name,
+      };
+    });
+
+  return {
+    id: crypto.randomUUID(),
+    createdAt: Date.now(),
+    source: "ai_vision",
+    mode: params.mode,
+    status: "located",
+    confidence_tier: tier,
+    spot_name: synth.spot_name || primaryOsm?.display_name || "Identified Spot",
+    city: synth.city || primaryOsm?.city || "",
+    region: synth.region || primaryOsm?.region || "",
+    country: synth.country || primaryOsm?.country || "",
+    lat,
+    lng,
+    radius_meters: radiusMeters,
+    scene_summary: params.extraction.scene_summary,
+    deduction_summary:
+      synth.deduction_summary || params.extraction.scene_summary,
+    clues: params.extraction.clues,
+    candidates,
+    search_sources: params.searchSources,
+    osm_verified: Boolean(primaryOsm),
+    model_used: params.modelUsedInPass1,
+    fallback_used: params.fallbackUsed,
+  };
+}

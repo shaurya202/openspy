@@ -1,0 +1,530 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type {
+  CandidateLocation,
+  ExifMetadata,
+  LocateResult,
+  LocateStreamEvent,
+  PrivacyReport,
+  PublikGateStatus,
+  ScanHistoryItem,
+  ScanMode,
+} from "@/types/openspy";
+import { GlobeMap, type GlobeMapHandle } from "@/components/GlobeMap";
+import { PublikGate } from "@/components/PublikGate";
+import { TopTelemetryBar } from "@/components/TopTelemetryBar";
+import { DropConsole } from "@/components/DropConsole";
+import { ClueDeductionPanel } from "@/components/ClueDeductionPanel";
+import { SpotCardTemplate } from "@/components/SpotCardExporter";
+import { SettingsModal } from "@/components/SettingsModal";
+import { HistoryDrawer } from "@/components/HistoryDrawer";
+import {
+  extractExifGps,
+  processImageForRecon,
+} from "@/lib/privacy-pipeline";
+import {
+  clearScanHistory,
+  deleteScanHistory,
+  listScanHistory,
+  saveScanHistory,
+} from "@/lib/history-db";
+
+interface OpenSpyWorkspaceProps {
+  initialGateStatus: PublikGateStatus;
+}
+
+export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
+  const [gateStatus, setGateStatus] =
+    useState<PublikGateStatus>(initialGateStatus);
+  const [mode, setMode] = useState<ScanMode>("quick");
+  const [selectedModel, setSelectedModel] = useState<string | null>(
+    initialGateStatus.wallet.customModel ?? null
+  );
+
+  const [previewDataUrl, setPreviewDataUrl] = useState<string | null>(null);
+  const [thumbDataUrl, setThumbDataUrl] = useState<string | null>(null);
+  const [processedBase64, setProcessedBase64] = useState<string | null>(null);
+  const [privacyReport, setPrivacyReport] = useState<PrivacyReport | null>(
+    null
+  );
+  const [exifMeta, setExifMeta] = useState<ExifMetadata | null>(null);
+
+  const [isScanning, setIsScanning] = useState(false);
+  const [steps, setSteps] = useState<
+    Array<Extract<LocateStreamEvent, { type: "step" }>>
+  >([]);
+  const [result, setResult] = useState<LocateResult | null>(null);
+  const [activeCandidateRank, setActiveCandidateRank] = useState<number | null>(
+    null
+  );
+  const [paymentRequired, setPaymentRequired] = useState<{
+    message: string;
+    top_up_url: string | null;
+  } | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const [historyItems, setHistoryItems] = useState<ScanHistoryItem[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [exportingCard, setExportingCard] = useState(false);
+  const [mapSnapshot, setMapSnapshot] = useState<string | null>(null);
+
+  const globeRef = useRef<GlobeMapHandle | null>(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+
+  // Persist initial provisioned cookie & load IndexedDB history
+  useEffect(() => {
+    fetch("/api/publik/status", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((next: PublikGateStatus | null) => {
+        if (next) setGateStatus(next);
+      })
+      .catch(() => {});
+
+    listScanHistory().then(setHistoryItems).catch(() => {});
+  }, []);
+
+  // Active session telemetry heartbeat every 30 minutes while authenticated
+  useEffect(() => {
+    if (!gateStatus.authenticated) return;
+    void fetch("/api/publik/telemetry", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ open: true }),
+    }).catch(() => {});
+
+    const timer = setInterval(() => {
+      void fetch("/api/publik/telemetry", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ open: false }),
+      }).catch(() => {});
+    }, 30 * 60 * 1000);
+
+    return () => clearInterval(timer);
+  }, [gateStatus.authenticated]);
+
+  const persistResultToHistory = useCallback(
+    async (res: LocateResult, thumbnail: string) => {
+      if (res.status === "refused_private") return;
+      const item: ScanHistoryItem = {
+        id: res.id,
+        createdAt: res.createdAt,
+        thumbnailDataUrl: thumbnail,
+        result: res,
+      };
+      await saveScanHistory(item);
+      const updated = await listScanHistory();
+      setHistoryItems(updated);
+    },
+    []
+  );
+
+  const runAiLocate = useCallback(
+    async (base64: string, thumbnail: string) => {
+      setIsScanning(true);
+      setErrorMsg(null);
+      setPaymentRequired(null);
+      setSteps([
+        {
+          type: "step",
+          step: "Privacy Sanitizer",
+          detail:
+            "Payload verified (<350 KB JPEG). Dispatching to Publik Vision...",
+        },
+      ]);
+
+      try {
+        const res = await fetch("/api/locate", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            imageBase64: base64,
+            mimeType: "image/jpeg",
+            mode,
+            modelOverride: selectedModel,
+          }),
+        });
+
+        if (res.status === 402) {
+          const body = (await res.json().catch(() => ({}))) as {
+            error?: { message?: string; top_up_url?: string | null };
+          };
+          setPaymentRequired({
+            message:
+              body.error?.message || "Insufficient Publik API allowance.",
+            top_up_url: body.error?.top_up_url ?? null,
+          });
+          setIsScanning(false);
+          return;
+        }
+
+        if (!res.ok || !res.body) {
+          const body = (await res.json().catch(() => ({}))) as {
+            error?: { message?: string };
+          };
+          throw new Error(
+            body.error?.message || `Geolocation request failed (${res.status}).`
+          );
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          const lines = buffer.split("\n");
+          buffer = lines.pop() ?? "";
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+            const evt = JSON.parse(trimmed) as LocateStreamEvent;
+
+            if (evt.type === "step") {
+              setSteps((prev) => [...prev, evt]);
+            } else if (evt.type === "payment_required") {
+              setPaymentRequired({
+                message: evt.message,
+                top_up_url: evt.top_up_url,
+              });
+            } else if (evt.type === "error") {
+              setErrorMsg(evt.message);
+            } else if (evt.type === "result") {
+              setResult(evt.result);
+              if (
+                evt.result.confidence_tier === "regional_candidates" &&
+                evt.result.candidates.length > 0
+              ) {
+                setActiveCandidateRank(evt.result.candidates[0]!.rank);
+              } else {
+                setActiveCandidateRank(null);
+              }
+              globeRef.current?.flyToResult(evt.result);
+              void persistResultToHistory(evt.result, thumbnail);
+            }
+          }
+        }
+
+        // Refresh wallet usage percentage after completion
+        fetch("/api/publik/status", { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((next: PublikGateStatus | null) => {
+            if (next) setGateStatus(next);
+          })
+          .catch(() => {});
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error ? err.message : "Failed to complete recon."
+        );
+      } finally {
+        setIsScanning(false);
+      }
+    },
+    [mode, persistResultToHistory, selectedModel]
+  );
+
+  const handleImageSelected = useCallback(
+    async (file: File, sourceKind: "image" | "clipboard") => {
+      setErrorMsg(null);
+      setPaymentRequired(null);
+      setResult(null);
+      setSteps([
+        {
+          type: "step",
+          step: "Local Pipeline",
+          detail: "Checking EXIF GPS & running local MediaPipe face privacy blur...",
+        },
+      ]);
+
+      try {
+        const [exif, processed] = await Promise.all([
+          extractExifGps(file),
+          processImageForRecon(file, sourceKind),
+        ]);
+
+        setPreviewDataUrl(processed.dataUrl);
+        setThumbDataUrl(processed.thumbnailDataUrl);
+        setProcessedBase64(processed.base64);
+        setPrivacyReport(processed.privacy);
+        setExifMeta(exif);
+
+        if (exif.hasGps && exif.lat !== undefined && exif.lng !== undefined) {
+          // Zero-cost instant globe flight from EXIF GPS!
+          setSteps([
+            {
+              type: "step",
+              step: "EXIF GPS Lock",
+              detail: `Found embedded GPS (${exif.lat.toFixed(5)}, ${exif.lng.toFixed(5)}). Flying to target at zero API cost.`,
+            },
+          ]);
+
+          const rev = await fetch(
+            `/api/reverse-geocode?lat=${exif.lat}&lng=${exif.lng}`
+          )
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null);
+
+          const exifResult: LocateResult = {
+            id: crypto.randomUUID(),
+            createdAt: Date.now(),
+            source: "exif",
+            mode,
+            status: "located",
+            confidence_tier: "verified_pin",
+            spot_name: rev?.spot_name || "EXIF GPS Coordinate",
+            city: rev?.city || "",
+            region: rev?.region || "",
+            country: rev?.country || "",
+            lat: exif.lat,
+            lng: exif.lng,
+            radius_meters: 25,
+            scene_summary:
+              "Location verified instantaneously via client-side EXIF GPS metadata.",
+            deduction_summary: `Exact coordinates extracted directly from image EXIF metadata in your browser at zero AI cost.${
+              exif.cameraMake || exif.cameraModel
+                ? ` Captured with ${[exif.cameraMake, exif.cameraModel]
+                    .filter(Boolean)
+                    .join(" ")}.`
+                : ""
+            }`,
+            clues: [
+              {
+                category: "EXIF Telemetry",
+                observation: `Embedded GPS ${exif.lat.toFixed(5)}, ${exif.lng.toFixed(5)}`,
+                geographic_signal: "Exact camera sensor geolocation lock",
+                confidence: "high",
+              },
+            ],
+            candidates: [],
+            search_sources: [],
+            osm_verified: Boolean(rev?.spot_name),
+            model_used: "client-exif",
+            exif,
+          };
+
+          setResult(exifResult);
+          setActiveCandidateRank(null);
+          globeRef.current?.flyToResult(exifResult);
+          void persistResultToHistory(exifResult, processed.thumbnailDataUrl);
+          return;
+        }
+
+        await runAiLocate(processed.base64, processed.thumbnailDataUrl);
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : "Could not process this image locally."
+        );
+      }
+    },
+    [mode, persistResultToHistory, runAiLocate]
+  );
+
+  const handleVideoFrameCaptured = useCallback(
+    async (video: HTMLVideoElement) => {
+      setErrorMsg(null);
+      setPaymentRequired(null);
+      setResult(null);
+      setExifMeta({ hasGps: false });
+
+      try {
+        const processed = await processImageForRecon(video, "video_frame");
+        setPreviewDataUrl(processed.dataUrl);
+        setThumbDataUrl(processed.thumbnailDataUrl);
+        setProcessedBase64(processed.base64);
+        setPrivacyReport(processed.privacy);
+        await runAiLocate(processed.base64, processed.thumbnailDataUrl);
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : "Could not capture and sanitize video frame."
+        );
+      }
+    },
+    [runAiLocate]
+  );
+
+  const handleRunAiOnExifPhoto = useCallback(async () => {
+    if (!processedBase64 || !thumbDataUrl) return;
+    await runAiLocate(processedBase64, thumbDataUrl);
+  }, [processedBase64, runAiLocate, thumbDataUrl]);
+
+  const handleSelectCandidate = useCallback((cand: CandidateLocation) => {
+    setActiveCandidateRank(cand.rank);
+    globeRef.current?.flyToCandidate(cand);
+  }, []);
+
+  const handleSelectHistory = useCallback((item: ScanHistoryItem) => {
+    setPreviewDataUrl(item.thumbnailDataUrl);
+    setThumbDataUrl(item.thumbnailDataUrl);
+    setProcessedBase64(null);
+    setPrivacyReport(null);
+    setExifMeta(item.result.exif ?? null);
+    setSteps([]);
+    setErrorMsg(null);
+    setPaymentRequired(null);
+    setResult(item.result);
+    if (
+      item.result.confidence_tier === "regional_candidates" &&
+      item.result.candidates.length > 0
+    ) {
+      setActiveCandidateRank(item.result.candidates[0]!.rank);
+    } else {
+      setActiveCandidateRank(null);
+    }
+    globeRef.current?.flyToResult(item.result);
+  }, []);
+
+  const handleExportSpotCard = useCallback(async () => {
+    if (!result) return;
+    setExportingCard(true);
+    try {
+      const snap = globeRef.current?.captureSnapshot() ?? null;
+      setMapSnapshot(snap);
+
+      // Allow React one animation frame to render the updated map snapshot into SpotCardTemplate
+      await new Promise((r) => requestAnimationFrame(() => r(undefined)));
+      await new Promise((r) => setTimeout(r, 80));
+
+      if (!cardRef.current) return;
+      const html2canvas = (await import("html2canvas-pro")).default;
+      const canvas = await html2canvas(cardRef.current, {
+        backgroundColor: "#06080c",
+        scale: 2,
+        useCORS: true,
+      });
+
+      const link = document.createElement("a");
+      const slug = (result.spot_name || "openspy-spot")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/(^-|-$)/g, "");
+      link.download = `openspy-${slug || "spot"}.png`;
+      link.href = canvas.toDataURL("image/png");
+      link.click();
+    } catch {
+      setErrorMsg("Could not export 9:16 Spot Card image.");
+    } finally {
+      setExportingCard(false);
+    }
+  }, [result]);
+
+  const handleClearMedia = () => {
+    setPreviewDataUrl(null);
+    setThumbDataUrl(null);
+    setProcessedBase64(null);
+    setPrivacyReport(null);
+    setExifMeta(null);
+    setSteps([]);
+    setResult(null);
+    setActiveCandidateRank(null);
+    setPaymentRequired(null);
+    setErrorMsg(null);
+    globeRef.current?.resetOrbitalView();
+  };
+
+  if (!gateStatus.authenticated) {
+    return (
+      <PublikGate
+        status={gateStatus}
+        onStatusChange={(next) => setGateStatus(next)}
+      />
+    );
+  }
+
+  return (
+    <main className="relative h-screen w-screen overflow-hidden bg-[#04060a]">
+      {/* Full-bleed 3D Satellite Globe */}
+      <GlobeMap
+        ref={globeRef}
+        result={result}
+        activeCandidateRank={activeCandidateRank}
+        onSelectCandidate={handleSelectCandidate}
+        isScanning={isScanning}
+      />
+
+      {/* Top Tactical HUD */}
+      <TopTelemetryBar
+        mode={mode}
+        onModeChange={setMode}
+        wallet={gateStatus.wallet}
+        historyCount={historyItems.length}
+        onOpenHistory={() => setHistoryOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onResetGlobe={() => globeRef.current?.resetOrbitalView()}
+      />
+
+      {/* Floating Panels Layer */}
+      <div className="pointer-events-none fixed inset-x-0 top-[74px] bottom-4 z-20 flex flex-col md:flex-row items-start justify-between gap-3 px-3 sm:px-5 overflow-y-auto md:overflow-visible">
+        <DropConsole
+          mode={mode}
+          onModeChange={setMode}
+          previewDataUrl={previewDataUrl}
+          privacyReport={privacyReport}
+          exifMeta={exifMeta}
+          isScanning={isScanning}
+          steps={steps}
+          paymentRequired={paymentRequired}
+          errorMsg={errorMsg}
+          onImageSelected={handleImageSelected}
+          onVideoFrameCaptured={handleVideoFrameCaptured}
+          onRunAiOnExifPhoto={handleRunAiOnExifPhoto}
+          onClearMedia={handleClearMedia}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
+
+        {result && (
+          <ClueDeductionPanel
+            result={result}
+            activeCandidateRank={activeCandidateRank}
+            onSelectCandidate={handleSelectCandidate}
+            onExportCard={handleExportSpotCard}
+            exportingCard={exportingCard}
+          />
+        )}
+      </div>
+
+      {/* Offscreen 9:16 Spot Card Template for PNG Export */}
+      <SpotCardTemplate
+        cardRef={cardRef}
+        result={result}
+        photoDataUrl={previewDataUrl}
+        mapSnapshotDataUrl={mapSnapshot}
+      />
+
+      {/* History Drawer (IndexedDB) */}
+      <HistoryDrawer
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        items={historyItems}
+        onSelect={handleSelectHistory}
+        onDelete={async (id) => {
+          await deleteScanHistory(id);
+          setHistoryItems(await listScanHistory());
+        }}
+        onClearAll={async () => {
+          await clearScanHistory();
+          setHistoryItems([]);
+        }}
+      />
+
+      {/* Settings & Wallet Usage Modal */}
+      <SettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        wallet={gateStatus.wallet}
+        selectedModel={selectedModel}
+        onSelectModel={setSelectedModel}
+        onStatusUpdate={setGateStatus}
+      />
+    </main>
+  );
+}
