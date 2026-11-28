@@ -6,7 +6,14 @@ import type {
   SearchSource,
   VisualClue,
 } from "@/types/openspy";
-import { MODELS, publikSearch, topUpUrlFrom402 } from "@/lib/publik";
+import {
+  isPublikUrl,
+  MODELS,
+  publikSearch,
+  sanitizeModelForProvider,
+  topUpUrlFrom402,
+} from "@/lib/publik";
+import { isValidCoord } from "@/lib/geo-utils";
 
 const OSM_USER_AGENT = "OpenSpy/0.1.0 (https://github.com/shaurya202/openspy)";
 
@@ -40,6 +47,8 @@ export interface Pass1Extraction {
     city: string;
     region: string;
     country: string;
+    approx_lat?: number | null;
+    approx_lng?: number | null;
     probability_percent: number;
     reasoning: string;
   }>;
@@ -53,8 +62,8 @@ interface Pass3Synthesis {
   country: string;
   radius_meters: number;
   osm_match_index: number | null;
-  fallback_lat?: number;
-  fallback_lng?: number;
+  fallback_lat?: number | null;
+  fallback_lng?: number | null;
   deduction_summary: string;
   candidates: Array<{
     rank: 1 | 2 | 3;
@@ -63,8 +72,8 @@ interface Pass3Synthesis {
     region: string;
     country: string;
     osm_match_index: number | null;
-    fallback_lat?: number;
-    fallback_lng?: number;
+    fallback_lat?: number | null;
+    fallback_lng?: number | null;
     probability_percent: number;
     reasoning: string;
   }>;
@@ -156,9 +165,18 @@ async function callChatCompletion(params: {
   }
 
   if (!res.ok) {
-    throw new Error(
-      body.error?.message ?? `Publik chat completion failed (${res.status}).`
-    );
+    const baseMsg =
+      body.error?.message ?? `Chat completion failed (${res.status}).`;
+    if (
+      (res.status === 400 || res.status === 404) &&
+      !isPublikUrl(params.baseURL) &&
+      params.model.startsWith("publik-")
+    ) {
+      throw new Error(
+        `${baseMsg} — Hint: "${params.model}" is a Publik tier ID. Open Settings and set Vision Model Override to a model supported by your custom provider.`
+      );
+    }
+    throw new Error(baseMsg);
   }
 
   const content = body.choices?.[0]?.message?.content;
@@ -198,6 +216,8 @@ Return ONLY a single valid JSON object (no prose outside JSON) with this exact s
       "city": "City or nearest town (empty string if broad region)",
       "region": "State/province/prefecture",
       "country": "Country",
+      "approx_lat": 37.9715,
+      "approx_lng": 23.7257,
       "probability_percent": 60,
       "reasoning": "Why this candidate fits the visual evidence"
     }
@@ -392,7 +412,74 @@ export async function queryNominatim(query: string): Promise<OsmPlace[]> {
           boundingbox: bbox,
         };
       })
-      .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+      .filter((p) => isValidCoord(p.lat, p.lng));
+  } catch {
+    return [];
+  }
+}
+
+export async function queryPhoton(query: string): Promise<OsmPlace[]> {
+  const clean = query.trim();
+  if (!clean) return [];
+
+  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(
+    clean
+  )}&limit=3&lang=en`;
+
+  try {
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent": OSM_USER_AGENT,
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(7_500),
+    });
+
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      features?: Array<{
+        geometry?: { coordinates?: [number, number] };
+        properties?: {
+          name?: string;
+          street?: string;
+          city?: string;
+          state?: string;
+          country?: string;
+          osm_value?: string;
+          osm_key?: string;
+        };
+      }>;
+    };
+
+    return (data.features ?? [])
+      .map((f, idx): OsmPlace | null => {
+        const coords = f.geometry?.coordinates;
+        const props = f.properties;
+        if (!coords || coords.length < 2) return null;
+        const lng = Number(coords[0]);
+        const lat = Number(coords[1]);
+        if (!isValidCoord(lat, lng)) return null;
+        const parts = [
+          props?.name,
+          props?.street,
+          props?.city,
+          props?.state,
+          props?.country,
+        ].filter(Boolean);
+        return {
+          index: idx,
+          query: clean,
+          display_name: parts.join(", ") || clean,
+          lat,
+          lng,
+          type: props?.osm_value || "place",
+          className: props?.osm_key || "photon",
+          city: props?.city,
+          region: props?.state,
+          country: props?.country,
+        };
+      })
+      .filter((p): p is OsmPlace => p !== null);
   } catch {
     return [];
   }
@@ -404,7 +491,7 @@ export async function queryOverpassNear(
   keyword: string
 ): Promise<OsmPlace[]> {
   const clean = keyword.replace(/["\\]/g, "").trim();
-  if (!clean || clean.length < 3) return [];
+  if (!clean || clean.length < 3 || !isValidCoord(lat, lng)) return [];
 
   const ql = `[out:json][timeout:6];(node(around:3500,${lat},${lng})["name"~"${clean}",i];way(around:3500,${lat},${lng})["name"~"${clean}",i];);out center 3;`;
 
@@ -433,7 +520,8 @@ export async function queryOverpassNear(
         const pLat = el.lat ?? el.center?.lat;
         const pLng = el.lon ?? el.center?.lon;
         const name = el.tags?.name;
-        if (!pLat || !pLng || !name) return null;
+        if (pLat === undefined || pLng === undefined || !name) return null;
+        if (!isValidCoord(pLat, pLng)) return null;
         return {
           index: idx,
           query: clean,
@@ -499,12 +587,13 @@ export async function runPass2Grounding(params: {
     if (label && !osmQuerySet.includes(label)) osmQuerySet.push(label);
   }
 
-  const osmBatches = await Promise.all(
-    osmQuerySet.slice(0, 4).map((q) => queryNominatim(q))
-  );
-
+  // Query Nominatim SERIALLY (up to 3 queries) per OSM usage policy, with Photon fallback
   const osmPlaces: OsmPlace[] = [];
-  for (const batch of osmBatches) {
+  for (const q of osmQuerySet.slice(0, 3)) {
+    let batch = await queryNominatim(q);
+    if (batch.length === 0) {
+      batch = await queryPhoton(q);
+    }
     for (const place of batch) {
       if (
         !osmPlaces.some(
@@ -556,7 +645,7 @@ Evaluate Pass 1 visual clues, Pass 2 web search snippets, and Pass 2 verified Op
 
 CRITICAL COORDINATE GROUNDING RULE:
 - Prefer referencing an index from the provided OSM_PLACES list ("osm_match_index": 0, 1, ...) so coordinates come from verified OpenStreetMap data!
-- Only provide "fallback_lat" / "fallback_lng" if OSM_PLACES has no matching region at all.
+- Only provide "fallback_lat" / "fallback_lng" (realistic non-zero coordinates, never 0,0) if OSM_PLACES has no matching region at all.
 
 Return ONLY valid JSON:
 {
@@ -567,8 +656,8 @@ Return ONLY valid JSON:
   "country": "Country",
   "radius_meters": 65,
   "osm_match_index": 0,
-  "fallback_lat": 0,
-  "fallback_lng": 0,
+  "fallback_lat": 37.9715,
+  "fallback_lng": 23.7257,
   "deduction_summary": "2-3 sentence crisp explanation of how the visual clues + grounding locked this tier.",
   "candidates": [
     {
@@ -578,8 +667,8 @@ Return ONLY valid JSON:
       "region": "Region",
       "country": "Country",
       "osm_match_index": 0,
-      "fallback_lat": 0,
-      "fallback_lng": 0,
+      "fallback_lat": 37.9715,
+      "fallback_lng": 23.7257,
       "probability_percent": 55,
       "reasoning": "Why this region/spot matches"
     }
@@ -597,9 +686,13 @@ export async function runPass3Synthesis(params: {
   modelUsedInPass1: string;
   fallbackUsed: boolean;
 }): Promise<LocateResult> {
-  const synthModel =
-    params.modelOverride ||
-    (params.mode === "deep" ? MODELS.balanced : MODELS.fast);
+  const defaultSynthModel =
+    params.mode === "deep" ? MODELS.balanced : MODELS.fast;
+  const synthModel = sanitizeModelForProvider(
+    params.modelOverride,
+    params.baseURL,
+    defaultSynthModel
+  );
 
   const payload = {
     scene_summary: params.extraction.scene_summary,
@@ -663,6 +756,8 @@ export async function runPass3Synthesis(params: {
       radius_meters:
         tier === "verified_pin" ? 75 : tier === "neighborhood_radius" ? 5000 : 35000,
       osm_match_index: topOsm ? 0 : null,
+      fallback_lat: topCand?.approx_lat ?? null,
+      fallback_lng: topCand?.approx_lng ?? null,
       deduction_summary: params.extraction.scene_summary,
       candidates: params.extraction.initial_candidates.map((c, idx) => ({
         rank: (idx + 1) as 1 | 2 | 3,
@@ -671,6 +766,8 @@ export async function runPass3Synthesis(params: {
         region: c.region,
         country: c.country,
         osm_match_index: params.osmPlaces[idx] ? idx : null,
+        fallback_lat: c.approx_lat ?? null,
+        fallback_lng: c.approx_lng ?? null,
         probability_percent: c.probability_percent,
         reasoning: c.reasoning,
       })),
@@ -685,20 +782,21 @@ export async function runPass3Synthesis(params: {
   };
 
   const primaryOsm = pickOsm(synth.osm_match_index) ?? params.osmPlaces[0] ?? null;
-  const lat =
-    primaryOsm?.lat ??
-    (typeof synth.fallback_lat === "number" &&
-    Number.isFinite(synth.fallback_lat) &&
-    synth.fallback_lat !== 0
-      ? synth.fallback_lat
-      : 0);
-  const lng =
-    primaryOsm?.lng ??
-    (typeof synth.fallback_lng === "number" &&
-    Number.isFinite(synth.fallback_lng) &&
-    synth.fallback_lng !== 0
-      ? synth.fallback_lng
-      : 0);
+  const pass1Top = params.extraction.initial_candidates[0];
+
+  let lat = Number.NaN;
+  let lng = Number.NaN;
+
+  if (primaryOsm && isValidCoord(primaryOsm.lat, primaryOsm.lng)) {
+    lat = primaryOsm.lat;
+    lng = primaryOsm.lng;
+  } else if (isValidCoord(synth.fallback_lat, synth.fallback_lng)) {
+    lat = synth.fallback_lat!;
+    lng = synth.fallback_lng!;
+  } else if (isValidCoord(pass1Top?.approx_lat, pass1Top?.approx_lng)) {
+    lat = pass1Top!.approx_lat!;
+    lng = pass1Top!.approx_lng!;
+  }
 
   let tier: ConfidenceTier = synth.confidence_tier;
   if (
@@ -729,16 +827,23 @@ export async function runPass3Synthesis(params: {
     .slice(0, 3)
     .map((c, idx) => {
       const osm = pickOsm(c.osm_match_index) ?? params.osmPlaces[idx] ?? null;
-      const cLat =
-        osm?.lat ??
-        (typeof c.fallback_lat === "number" && Number.isFinite(c.fallback_lat)
-          ? c.fallback_lat
-          : lat);
-      const cLng =
-        osm?.lng ??
-        (typeof c.fallback_lng === "number" && Number.isFinite(c.fallback_lng)
-          ? c.fallback_lng
-          : lng);
+      const p1Cand = params.extraction.initial_candidates[idx];
+
+      let cLat = Number.NaN;
+      let cLng = Number.NaN;
+      if (osm && isValidCoord(osm.lat, osm.lng)) {
+        cLat = osm.lat;
+        cLng = osm.lng;
+      } else if (isValidCoord(c.fallback_lat, c.fallback_lng)) {
+        cLat = c.fallback_lat!;
+        cLng = c.fallback_lng!;
+      } else if (isValidCoord(p1Cand?.approx_lat, p1Cand?.approx_lng)) {
+        cLat = p1Cand!.approx_lat!;
+        cLng = p1Cand!.approx_lng!;
+      } else if (isValidCoord(lat, lng)) {
+        cLat = lat;
+        cLng = lng;
+      }
 
       return {
         rank: ((idx + 1) as 1 | 2 | 3),
@@ -758,6 +863,14 @@ export async function runPass3Synthesis(params: {
       };
     });
 
+  if (!isValidCoord(lat, lng)) {
+    const validCand = candidates.find((c) => isValidCoord(c.lat, c.lng));
+    if (validCand) {
+      lat = validCand.lat;
+      lng = validCand.lng;
+    }
+  }
+
   return {
     id: crypto.randomUUID(),
     createdAt: Date.now(),
@@ -769,8 +882,8 @@ export async function runPass3Synthesis(params: {
     city: synth.city || primaryOsm?.city || "",
     region: synth.region || primaryOsm?.region || "",
     country: synth.country || primaryOsm?.country || "",
-    lat,
-    lng,
+    lat: isValidCoord(lat, lng) ? lat : 0,
+    lng: isValidCoord(lat, lng) ? lng : 0,
     radius_meters: radiusMeters,
     scene_summary: params.extraction.scene_summary,
     deduction_summary:

@@ -1,3 +1,11 @@
+export function isValidCoord(lat: unknown, lng: unknown): boolean {
+  if (typeof lat !== "number" || typeof lng !== "number") return false;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return false;
+  if (Math.abs(lat) < 1e-5 && Math.abs(lng) < 1e-5) return false;
+  return true;
+}
+
 export function createGeodesicCircleGeoJSON(
   lng: number,
   lat: number,

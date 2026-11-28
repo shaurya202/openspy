@@ -6,6 +6,7 @@ import { formatCoordinates, formatRadius } from "@/lib/geo-utils";
 interface SpotCardTemplateProps {
   cardRef: React.RefObject<HTMLDivElement | null>;
   result: LocateResult | null;
+  activeCandidateRank?: number | null;
   photoDataUrl: string | null;
   mapSnapshotDataUrl: string | null;
 }
@@ -17,17 +18,38 @@ interface SpotCardTemplateProps {
 export function SpotCardTemplate({
   cardRef,
   result,
+  activeCandidateRank,
   photoDataUrl,
   mapSnapshotDataUrl,
 }: SpotCardTemplateProps) {
   if (!result) return null;
+
+  const activeCand =
+    result.confidence_tier === "regional_candidates"
+      ? result.candidates.find((c) => c.rank === activeCandidateRank) ??
+        result.candidates[0] ??
+        null
+      : null;
+
+  const displayName = activeCand
+    ? `#${activeCand.rank} ${activeCand.name}`
+    : result.spot_name;
+  const displayLocation = activeCand
+    ? [activeCand.city, activeCand.region, activeCand.country]
+        .filter(Boolean)
+        .join(" · ")
+    : [result.city, result.region, result.country].filter(Boolean).join(" · ");
+  const displayLat = activeCand ? activeCand.lat : result.lat;
+  const displayLng = activeCand ? activeCand.lng : result.lng;
 
   const tierText =
     result.confidence_tier === "verified_pin"
       ? `VERIFIED PIN · ${formatRadius(result.radius_meters)}`
       : result.confidence_tier === "neighborhood_radius"
         ? `NEIGHBORHOOD RADAR · ${formatRadius(result.radius_meters)}`
-        : "REGIONAL CANDIDATES";
+        : activeCand
+          ? `CANDIDATE #${activeCand.rank} · ${activeCand.probability_percent}%`
+          : "REGIONAL CANDIDATES";
 
   const tierColor =
     result.confidence_tier === "verified_pin"
@@ -177,7 +199,7 @@ export function SpotCardTemplate({
                 lineHeight: 1.2,
               }}
             >
-              {result.spot_name}
+              {displayName}
             </div>
             <div
               style={{
@@ -186,9 +208,7 @@ export function SpotCardTemplate({
                 marginTop: "5px",
               }}
             >
-              {[result.city, result.region, result.country]
-                .filter(Boolean)
-                .join(" · ") || "Public Geo Match"}
+              {displayLocation || "Public Geo Match"}
             </div>
             <div
               style={{
@@ -198,7 +218,7 @@ export function SpotCardTemplate({
                 color: "#22d3ee",
               }}
             >
-              {formatCoordinates(result.lat, result.lng)}
+              {formatCoordinates(displayLat, displayLng)}
             </div>
           </div>
 

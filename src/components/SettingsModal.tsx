@@ -289,36 +289,54 @@ export function SettingsModal({
           )}
         </div>
 
-        {/* Model Selection (Tiers + GET /api/v1/models) */}
+        {/* Model Selection (Tiers + GET /api/v1/models for Publik, text input for custom providers) */}
         <div className="rounded-xl border border-slate-800 bg-[#06090f] p-4 space-y-2">
           <div className="flex items-center justify-between">
             <label className="text-[11px] font-mono text-slate-300">
               VISION MODEL OVERRIDE
             </label>
-            {loadingModels && (
+            {loadingModels && baseURL.toLowerCase().includes("publikhq.com") && (
               <span className="text-[10px] font-mono text-slate-500">
                 Loading /models...
               </span>
             )}
           </div>
-          <select
-            value={selectedModel || ""}
-            onChange={(e) => onSelectModel(e.target.value || null)}
-            className="w-full rounded-lg border border-slate-700 bg-[#0b1018] px-3 py-2 text-xs font-mono text-slate-100 focus:border-cyan-400 focus:outline-none"
-          >
-            <option value="">
-              Auto by Recon Mode (publik-balanced / publik-smart)
-            </option>
-            {models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.id} {m.isTier ? "(Publik Tier)" : ""}
-              </option>
-            ))}
-          </select>
-          <p className="text-[10px] text-slate-500">
-            Uses Publik tiers (publik-fast, publik-balanced, publik-smart) or
-            exact vendor/model IDs returned by GET /api/v1/models.
-          </p>
+          {baseURL.toLowerCase().includes("publikhq.com") ? (
+            <>
+              <select
+                value={selectedModel || ""}
+                onChange={(e) => onSelectModel(e.target.value || null)}
+                className="w-full rounded-lg border border-slate-700 bg-[#0b1018] px-3 py-2 text-xs font-mono text-slate-100 focus:border-cyan-400 focus:outline-none"
+              >
+                <option value="">
+                  Auto by Recon Mode (publik-balanced / publik-smart)
+                </option>
+                {models.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.id} {m.isTier ? "(Publik Tier)" : ""}
+                  </option>
+                ))}
+              </select>
+              <p className="text-[10px] text-slate-500">
+                Uses Publik tiers (publik-fast, publik-balanced, publik-smart)
+                or exact vendor/model IDs returned by GET /api/v1/models.
+              </p>
+            </>
+          ) : (
+            <>
+              <input
+                type="text"
+                value={selectedModel || ""}
+                onChange={(e) => onSelectModel(e.target.value || null)}
+                placeholder="e.g. gpt-4o, gemini-2.5-pro, qwen2.5-vl"
+                className="w-full rounded-lg border border-slate-700 bg-[#0b1018] px-3 py-2 text-xs font-mono text-slate-100 placeholder:text-slate-600 focus:border-cyan-400 focus:outline-none"
+              />
+              <p className="text-[10px] text-slate-500">
+                Enter any vision-capable model ID supported by your custom
+                OpenAI-compatible endpoint.
+              </p>
+            </>
+          )}
         </div>
 
         {/* Custom API Key Override */}

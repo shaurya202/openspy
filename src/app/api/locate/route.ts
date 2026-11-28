@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import {
   MODELS,
   resolveVisitorProvider,
+  sanitizeModelForProvider,
   trackTelemetry,
   parsePublikCredCookie,
   PUBLIK_CRED_COOKIE,
@@ -65,10 +66,12 @@ export async function POST(req: NextRequest) {
   const mode: ScanMode = body.mode === "deep" ? "deep" : "quick";
   const mimeType = body.mimeType || "image/jpeg";
 
-  const requestedModel =
-    body.modelOverride?.trim() ||
-    provider.modelOverride ||
-    (mode === "deep" ? MODELS.smart : MODELS.balanced);
+  const defaultPass1Model = mode === "deep" ? MODELS.smart : MODELS.balanced;
+  const requestedModel = sanitizeModelForProvider(
+    body.modelOverride?.trim() || provider.modelOverride,
+    provider.baseURL,
+    defaultPass1Model
+  );
 
   // If visitor has a claimed publik_cred cookie, fire active_session telemetry if due
   const publikCred = parsePublikCredCookie(

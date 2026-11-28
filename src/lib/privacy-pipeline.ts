@@ -29,11 +29,16 @@ async function getFaceDetector(): Promise<
       });
       return detector;
     } catch {
+      faceDetectorPromise = null;
       return null;
     }
   })();
 
   return faceDetectorPromise;
+}
+
+export function warmupFaceDetector(): void {
+  void getFaceDetector();
 }
 
 export async function extractExifGps(file: File | Blob): Promise<ExifMetadata> {
@@ -160,11 +165,14 @@ export async function processImageForRecon(
 
   ctx.drawImage(drawable, 0, 0, target.w, target.h);
 
-  // Client-side face privacy blur via MediaPipe FaceDetector
+  // Client-side face privacy blur via MediaPipe FaceDetector (4000ms timeout guard)
   let facesDetected = 0;
   let faceDetectorAvailable = false;
 
-  const detector = await getFaceDetector();
+  const detector = await Promise.race([
+    getFaceDetector(),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
+  ]);
   if (detector) {
     faceDetectorAvailable = true;
     try {

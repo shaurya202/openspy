@@ -4,6 +4,8 @@ import {
   cookieOptions,
   DEFAULT_BASE_URL,
   ensureSignedIn,
+  isPublikUrl,
+  isValidPublikModelId,
   OWN_CRED_COOKIE,
   parsePublikCredCookie,
   PUBLIK_CRED_COOKIE,
@@ -59,6 +61,22 @@ export async function POST(req: NextRequest) {
     if (!key) {
       return NextResponse.json(
         { error: { message: "Please enter a valid API key." } },
+        { status: 400 }
+      );
+    }
+
+    if (
+      modelOverride &&
+      isPublikUrl(baseURL) &&
+      !isValidPublikModelId(modelOverride)
+    ) {
+      return NextResponse.json(
+        {
+          error: {
+            message:
+              "Invalid Publik model ID. Use publik-fast, publik-balanced, publik-smart, or a vendor/model ID (never a bare model name).",
+          },
+        },
         { status: 400 }
       );
     }

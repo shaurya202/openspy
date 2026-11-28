@@ -1,0 +1,287 @@
+import assert from "node:assert/strict";
+import { register } from "node:module";
+import test from "node:test";
+import { pathToFileURL } from "node:url";
+
+const rootUrl = pathToFileURL(`${process.cwd()}/`).href;
+const hookSource = `
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+export async function resolve(specifier, context, nextResolve) {
+  let target = specifier;
+  if (target.startsWith("@/")) {
+    target = "${rootUrl}src/" + target.slice(2);
+    if (!target.endsWith(".ts") && existsSync(fileURLToPath(target + ".ts"))) {
+      target += ".ts";
+    }
+  } else if ((target.startsWith("./") || target.startsWith("../")) && !/\\.[a-z]+$/i.test(target) && context.parentURL?.startsWith("file:")) {
+    const resolved = new URL(target + ".ts", context.parentURL);
+    if (existsSync(fileURLToPath(resolved))) {
+      target = resolved.href;
+    }
+  }
+  return nextResolve(target, context);
+}
+`;
+
+register(`data:text/javascript;base64,${Buffer.from(hookSource).toString("base64")}`);
+
+const {
+  isValidPublikModelId,
+  sanitizeModelForProvider,
+  resolveVisitorProvider,
+  ensureSignedIn,
+  topUpUrlFrom402,
+  MODELS,
+  OWN_CRED_COOKIE,
+  PUBLIK_CRED_COOKIE,
+} = await import("../src/lib/publik");
+
+const { isValidCoord, createGeodesicCircleGeoJSON } = await import(
+  "../src/lib/geo-utils"
+);
+
+const { runPass2Grounding, runPass3Synthesis } = await import(
+  "../src/lib/geo-engine"
+);
+
+type Pass1Extraction = import("../src/lib/geo-engine").Pass1Extraction;
+
+function makeCookies(entries: Record<string, string>) {
+  return {
+    get(name: string) {
+      return name in entries ? { value: entries[name]! } : undefined;
+    },
+  };
+}
+
+test("isValidPublikModelId accepts Publik tiers and vendor/model IDs, rejects bare names", () => {
+  assert.equal(isValidPublikModelId("publik-fast"), true);
+  assert.equal(isValidPublikModelId("publik-balanced"), true);
+  assert.equal(isValidPublikModelId("publik-smart"), true);
+  assert.equal(isValidPublikModelId("openai/gpt-6-sol"), true);
+  assert.equal(isValidPublikModelId("anthropic/claude-sonnet-4-6"), true);
+
+  assert.equal(isValidPublikModelId("gpt-4o"), false);
+  assert.equal(isValidPublikModelId("claude-sonnet-4-6"), false);
+  assert.equal(isValidPublikModelId(""), false);
+  assert.equal(isValidPublikModelId("openai/gpt 4o"), false);
+});
+
+test("sanitizeModelForProvider enforces vendor/model for Publik and allows custom models elsewhere", () => {
+  assert.equal(
+    sanitizeModelForProvider("gpt-4o", "https://publikhq.com/api/v1", MODELS.balanced),
+    MODELS.balanced
+  );
+  assert.equal(
+    sanitizeModelForProvider("xiaomi/mimo-v2.6-pro", "https://publikhq.com/api/v1", MODELS.balanced),
+    "xiaomi/mimo-v2.6-pro"
+  );
+  assert.equal(
+    sanitizeModelForProvider("gpt-4o", "https://api.openai.com/v1", MODELS.balanced),
+    "gpt-4o"
+  );
+});
+
+test("isValidCoord rejects Null Island (0, 0) and out-of-range values", () => {
+  assert.equal(isValidCoord(0, 0), false);
+  assert.equal(isValidCoord(-0, 0), false);
+  assert.equal(isValidCoord(Number.NaN, 12), false);
+  assert.equal(isValidCoord(91, 10), false);
+  assert.equal(isValidCoord(10, -181), false);
+  assert.equal(isValidCoord(37.9715, 23.7257), true);
+  assert.equal(isValidCoord(-33.8688, 151.2093), true);
+});
+
+test("createGeodesicCircleGeoJSON produces a closed polygon ring", () => {
+  const poly = createGeodesicCircleGeoJSON(23.7257, 37.9715, 5000, 36);
+  const ring = poly.geometry.coordinates[0]!;
+  assert.equal(ring.length, 37);
+  assert.deepEqual(ring[0], ring[ring.length - 1]);
+});
+
+test("ensureSignedIn with allowProvision: false returns initializing without minting", async () => {
+  const originalEnvKey = process.env.PUBLIK_API_KEY;
+  delete process.env.PUBLIK_API_KEY;
+  try {
+    const res = await ensureSignedIn(makeCookies({}), { allowProvision: false });
+    assert.equal(res.status.authenticated, false);
+    assert.equal(res.status.state, "initializing");
+    assert.equal(res.status.claimUrl, null);
+    assert.equal(res.updatedCred, undefined);
+  } finally {
+    if (originalEnvKey !== undefined) {
+      process.env.PUBLIK_API_KEY = originalEnvKey;
+    }
+  }
+});
+
+test("resolveVisitorProvider honors custom Settings cookie over PUBLIK_API_KEY env fallback", () => {
+  const originalEnvKey = process.env.PUBLIK_API_KEY;
+  process.env.PUBLIK_API_KEY = "pk_env_fallback_test";
+  try {
+    const customWins = resolveVisitorProvider(
+      makeCookies({
+        [OWN_CRED_COOKIE]: JSON.stringify({
+          apiKey: "sk-custom-override",
+          baseURL: "https://api.openai.com/v1",
+          modelOverride: "gpt-4o",
+        }),
+        [PUBLIK_CRED_COOKIE]: JSON.stringify({
+          key: "pk_visitor_cookie",
+          base_url: "https://publikhq.com/api/v1",
+          install_id: "00000000-0000-4000-8000-000000000001",
+          claimed: true,
+          choice: "publik",
+        }),
+      })
+    );
+    assert.equal(customWins.kind, "own");
+    if (customWins.kind === "own") {
+      assert.equal(customWins.apiKey, "sk-custom-override");
+      assert.equal(customWins.isPublikHosted, false);
+    }
+
+    const cookieWinsOverEnv = resolveVisitorProvider(
+      makeCookies({
+        [PUBLIK_CRED_COOKIE]: JSON.stringify({
+          key: "pk_visitor_cookie",
+          base_url: "https://publikhq.com/api/v1",
+          install_id: "00000000-0000-4000-8000-000000000001",
+          claimed: true,
+          choice: "publik",
+        }),
+      })
+    );
+    assert.equal(cookieWinsOverEnv.kind, "publik");
+    if (cookieWinsOverEnv.kind === "publik") {
+      assert.equal(cookieWinsOverEnv.source, "cookie");
+      assert.equal(cookieWinsOverEnv.apiKey, "pk_visitor_cookie");
+    }
+
+    const envFallback = resolveVisitorProvider(makeCookies({}));
+    assert.equal(envFallback.kind, "publik");
+    if (envFallback.kind === "publik") {
+      assert.equal(envFallback.source, "env");
+    }
+  } finally {
+    if (originalEnvKey === undefined) {
+      delete process.env.PUBLIK_API_KEY;
+    } else {
+      process.env.PUBLIK_API_KEY = originalEnvKey;
+    }
+  }
+});
+
+test("topUpUrlFrom402 extracts only message and top_up_url", () => {
+  const parsed = topUpUrlFrom402({
+    error: {
+      message: "Plan usage exhausted.",
+      top_up_url: "https://publikhq.com/wallet",
+      balance_micros: 0,
+    },
+  });
+  assert.deepEqual(parsed, {
+    message: "Plan usage exhausted.",
+    top_up_url: "https://publikhq.com/wallet",
+  });
+});
+
+test("runPass2Grounding queries Nominatim serially and falls back to Photon when Nominatim is empty", async () => {
+  const originalFetch = globalThis.fetch;
+  const calledUrls: string[] = [];
+
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url =
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url;
+    calledUrls.push(url);
+
+    if (url.includes("nominatim.openstreetmap.org")) {
+      return new Response(JSON.stringify([]), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (url.includes("photon.komoot.io")) {
+      return new Response(
+        JSON.stringify({
+          features: [
+            {
+              geometry: { coordinates: [23.7257, 37.9715] },
+              properties: {
+                name: "Acropolis",
+                city: "Athens",
+                state: "Attica",
+                country: "Greece",
+                osm_value: "attraction",
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    }
+    return new Response(JSON.stringify({}), { status: 404 });
+  }) as typeof fetch;
+
+  try {
+    const extraction: Pass1Extraction = {
+      is_private_interior: false,
+      scene_summary: "Ancient stone steps overlooking a Mediterranean city.",
+      specificity_assessment: "landmark_or_signage",
+      clues: [],
+      search_queries: [],
+      osm_queries: ["Acropolis, Athens, Greece"],
+      initial_candidates: [
+        {
+          name: "Acropolis",
+          city: "Athens",
+          region: "Attica",
+          country: "Greece",
+          approx_lat: 37.9715,
+          approx_lng: 23.7257,
+          probability_percent: 95,
+          reasoning: "Parthenon columns visible.",
+        },
+      ],
+    };
+
+    const { osmPlaces } = await runPass2Grounding({
+      extraction,
+      mode: "quick",
+      canUsePublikSearch: false,
+      provider: { baseURL: "https://publikhq.com/api/v1", apiKey: "pk_test" },
+    });
+
+    assert.ok(calledUrls.some((u) => u.includes("nominatim.openstreetmap.org")));
+    assert.ok(calledUrls.some((u) => u.includes("photon.komoot.io")));
+    assert.equal(osmPlaces.length, 1);
+    assert.equal(osmPlaces[0]!.lat, 37.9715);
+    assert.equal(osmPlaces[0]!.lng, 23.7257);
+
+    // Ensure Pass 3 falls back to Pass 1 approx_lat/lng if synthesis fails and never produces (0,0)
+    globalThis.fetch = (async () =>
+      new Response("bad", { status: 500 })) as typeof fetch;
+
+    const synth = await runPass3Synthesis({
+      baseURL: "https://publikhq.com/api/v1",
+      apiKey: "pk_test",
+      mode: "quick",
+      extraction,
+      searchSources: [],
+      osmPlaces: [],
+      modelUsedInPass1: MODELS.balanced,
+      fallbackUsed: false,
+    });
+
+    assert.equal(isValidCoord(synth.lat, synth.lng), true);
+    assert.equal(synth.lat, 37.9715);
+    assert.equal(synth.lng, 23.7257);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

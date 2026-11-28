@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Globe2, Layers } from "lucide-react";
 import type {
   CandidateLocation,
   ExifMetadata,
@@ -22,6 +23,7 @@ import { HistoryDrawer } from "@/components/HistoryDrawer";
 import {
   extractExifGps,
   processImageForRecon,
+  warmupFaceDetector,
 } from "@/lib/privacy-pipeline";
 import {
   clearScanHistory,
@@ -69,21 +71,36 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [exportingCard, setExportingCard] = useState(false);
   const [mapSnapshot, setMapSnapshot] = useState<string | null>(null);
+  const [mobileViewGlobe, setMobileViewGlobe] = useState(false);
 
   const globeRef = useRef<GlobeMapHandle | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const initFetchedRef = useRef(false);
+  const scanAbortRef = useRef<AbortController | null>(null);
 
-  // Persist initial provisioned cookie & load IndexedDB history
+  // Persist initial provisioned cookie (guarded against StrictMode double-fire) & load IndexedDB history
   useEffect(() => {
-    fetch("/api/publik/status", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((next: PublikGateStatus | null) => {
-        if (next) setGateStatus(next);
-      })
-      .catch(() => {});
+    if (!initFetchedRef.current) {
+      initFetchedRef.current = true;
+      fetch("/api/publik/status", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((next: PublikGateStatus | null) => {
+          if (next) setGateStatus(next);
+        })
+        .catch(() => {});
+    }
 
     listScanHistory().then(setHistoryItems).catch(() => {});
   }, []);
+
+  // Warm up local MediaPipe FaceDetector shortly after authentication without starving WebGL rAF
+  useEffect(() => {
+    if (!gateStatus.authenticated) return;
+    const timer = setTimeout(() => {
+      warmupFaceDetector();
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [gateStatus.authenticated]);
 
   // Active session telemetry heartbeat every 30 minutes while authenticated
   useEffect(() => {
@@ -121,9 +138,21 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
     []
   );
 
+  const abortActiveScan = useCallback(() => {
+    if (scanAbortRef.current) {
+      scanAbortRef.current.abort();
+      scanAbortRef.current = null;
+    }
+  }, []);
+
   const runAiLocate = useCallback(
     async (base64: string, thumbnail: string) => {
+      abortActiveScan();
+      const controller = new AbortController();
+      scanAbortRef.current = controller;
+
       setIsScanning(true);
+      setMobileViewGlobe(false);
       setErrorMsg(null);
       setPaymentRequired(null);
       setSteps([
@@ -138,6 +167,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
       try {
         const res = await fetch("/api/locate", {
           method: "POST",
+          signal: controller.signal,
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             imageBase64: base64,
@@ -174,6 +204,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
         let buffer = "";
 
         while (true) {
+          if (controller.signal.aborted) break;
           const { value, done } = await reader.read();
           if (done) break;
           buffer += decoder.decode(value, { stream: true });
@@ -211,26 +242,40 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
           }
         }
 
-        // Refresh wallet usage percentage after completion
-        fetch("/api/publik/status", { cache: "no-store" })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((next: PublikGateStatus | null) => {
-            if (next) setGateStatus(next);
-          })
-          .catch(() => {});
+        if (!controller.signal.aborted) {
+          // Refresh wallet usage percentage after completion
+          fetch("/api/publik/status", { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((next: PublikGateStatus | null) => {
+              if (next) setGateStatus(next);
+            })
+            .catch(() => {});
+        }
       } catch (err) {
+        if (
+          controller.signal.aborted ||
+          (err instanceof DOMException && err.name === "AbortError")
+        ) {
+          return;
+        }
         setErrorMsg(
           err instanceof Error ? err.message : "Failed to complete recon."
         );
       } finally {
-        setIsScanning(false);
+        if (scanAbortRef.current === controller) {
+          scanAbortRef.current = null;
+          setIsScanning(false);
+        }
       }
     },
-    [mode, persistResultToHistory, selectedModel]
+    [abortActiveScan, mode, persistResultToHistory, selectedModel]
   );
 
   const handleImageSelected = useCallback(
     async (file: File, sourceKind: "image" | "clipboard") => {
+      abortActiveScan();
+      setIsScanning(false);
+      setMobileViewGlobe(false);
       setErrorMsg(null);
       setPaymentRequired(null);
       setResult(null);
@@ -324,11 +369,14 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
         );
       }
     },
-    [mode, persistResultToHistory, runAiLocate]
+    [abortActiveScan, mode, persistResultToHistory, runAiLocate]
   );
 
   const handleVideoFrameCaptured = useCallback(
     async (video: HTMLVideoElement) => {
+      abortActiveScan();
+      setIsScanning(false);
+      setMobileViewGlobe(false);
       setErrorMsg(null);
       setPaymentRequired(null);
       setResult(null);
@@ -349,7 +397,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
         );
       }
     },
-    [runAiLocate]
+    [abortActiveScan, runAiLocate]
   );
 
   const handleRunAiOnExifPhoto = useCallback(async () => {
@@ -362,26 +410,32 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
     globeRef.current?.flyToCandidate(cand);
   }, []);
 
-  const handleSelectHistory = useCallback((item: ScanHistoryItem) => {
-    setPreviewDataUrl(item.thumbnailDataUrl);
-    setThumbDataUrl(item.thumbnailDataUrl);
-    setProcessedBase64(null);
-    setPrivacyReport(null);
-    setExifMeta(item.result.exif ?? null);
-    setSteps([]);
-    setErrorMsg(null);
-    setPaymentRequired(null);
-    setResult(item.result);
-    if (
-      item.result.confidence_tier === "regional_candidates" &&
-      item.result.candidates.length > 0
-    ) {
-      setActiveCandidateRank(item.result.candidates[0]!.rank);
-    } else {
-      setActiveCandidateRank(null);
-    }
-    globeRef.current?.flyToResult(item.result);
-  }, []);
+  const handleSelectHistory = useCallback(
+    (item: ScanHistoryItem) => {
+      abortActiveScan();
+      setIsScanning(false);
+      setMobileViewGlobe(false);
+      setPreviewDataUrl(item.thumbnailDataUrl);
+      setThumbDataUrl(item.thumbnailDataUrl);
+      setProcessedBase64(null);
+      setPrivacyReport(null);
+      setExifMeta(item.result.exif ?? null);
+      setSteps([]);
+      setErrorMsg(null);
+      setPaymentRequired(null);
+      setResult(item.result);
+      if (
+        item.result.confidence_tier === "regional_candidates" &&
+        item.result.candidates.length > 0
+      ) {
+        setActiveCandidateRank(item.result.candidates[0]!.rank);
+      } else {
+        setActiveCandidateRank(null);
+      }
+      globeRef.current?.flyToResult(item.result);
+    },
+    [abortActiveScan]
+  );
 
   const handleExportSpotCard = useCallback(async () => {
     if (!result) return;
@@ -418,6 +472,9 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
   }, [result]);
 
   const handleClearMedia = () => {
+    abortActiveScan();
+    setIsScanning(false);
+    setMobileViewGlobe(false);
     setPreviewDataUrl(null);
     setThumbDataUrl(null);
     setProcessedBase64(null);
@@ -463,7 +520,11 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
       />
 
       {/* Floating Panels Layer */}
-      <div className="pointer-events-none fixed inset-x-0 top-[74px] bottom-4 z-20 flex flex-col md:flex-row items-start justify-between gap-3 px-3 sm:px-5 overflow-y-auto md:overflow-visible">
+      <div
+        className={`pointer-events-none fixed inset-x-0 top-[74px] bottom-16 md:bottom-4 z-20 flex-col md:flex-row items-start justify-between gap-3 px-3 sm:px-5 overflow-y-auto md:overflow-visible ${
+          mobileViewGlobe ? "hidden md:flex" : "flex"
+        }`}
+      >
         <DropConsole
           mode={mode}
           onModeChange={setMode}
@@ -492,10 +553,34 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
         )}
       </div>
 
+      {/* Mobile Floating Globe / Clues Toggle Pill */}
+      {result && (
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 md:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileViewGlobe((v) => !v)}
+            className="flex items-center gap-2 rounded-full border border-cyan-400/50 bg-[#090d14]/94 px-4 py-2 text-xs font-mono text-cyan-200 shadow-2xl backdrop-blur-xl cursor-pointer"
+          >
+            {mobileViewGlobe ? (
+              <>
+                <Layers className="h-3.5 w-3.5 text-cyan-300" />
+                <span>View Clues &amp; Upload</span>
+              </>
+            ) : (
+              <>
+                <Globe2 className="h-3.5 w-3.5 text-cyan-300" />
+                <span>View Globe</span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
+
       {/* Offscreen 9:16 Spot Card Template for PNG Export */}
       <SpotCardTemplate
         cardRef={cardRef}
         result={result}
+        activeCandidateRank={activeCandidateRank}
         photoDataUrl={previewDataUrl}
         mapSnapshotDataUrl={mapSnapshot}
       />

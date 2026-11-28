@@ -117,7 +117,14 @@ export interface PublikWalletSummary {
 
 export interface PublikGateStatus {
   authenticated: boolean;
-  state: "claimed" | "sign_in" | "unreachable" | "needs_setup" | "own_key" | "env_key";
+  state:
+    | "initializing"
+    | "claimed"
+    | "sign_in"
+    | "unreachable"
+    | "needs_setup"
+    | "own_key"
+    | "env_key";
   claimUrl: string | null;
   hasAppToken: boolean;
   message?: string;

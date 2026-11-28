@@ -5,6 +5,7 @@ import {
   Compass,
   ExternalLink,
   KeyRound,
+  Loader2,
   RefreshCw,
   ShieldCheck,
 } from "lucide-react";
@@ -159,7 +160,12 @@ export function PublikGate({ status, onStatusChange }: PublikGateProps) {
           <h2 className="text-sm font-medium text-slate-100 mb-1.5">
             Sign in with publik
           </h2>
-          {status.state === "unreachable" ? (
+          {status.state === "initializing" ? (
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Initializing secure Publik session and verifying install
+              credentials...
+            </p>
+          ) : status.state === "unreachable" ? (
             <p className="text-xs text-amber-300/90 leading-relaxed">
               {status.message ||
                 "publik is not reachable. Check your connection."}
@@ -191,6 +197,17 @@ export function PublikGate({ status, onStatusChange }: PublikGateProps) {
         </div>
 
         <div className="flex flex-col gap-2.5">
+          {status.state === "initializing" && (
+            <button
+              type="button"
+              disabled
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-cyan-400/30 bg-cyan-500/15 px-4 py-2.5 text-sm font-medium text-cyan-200 opacity-85 cursor-not-allowed"
+            >
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>Preparing Publik sign-in...</span>
+            </button>
+          )}
+
           {status.state === "sign_in" && status.claimUrl && (
             <button
               type="button"

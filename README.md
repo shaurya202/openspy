@@ -1,6 +1,6 @@
 # OpenSpy
 
-**Anti-Gatekeeping Travel, Landmark & Public Spot Finder** powered by **Publik AI**, **MapLibre GL JS v5 (3D Satellite Globe)**, and **OpenStreetMap**.
+**Free Open-Source Alternative to GeoSpy** — an **Anti-Gatekeeping Travel, Landmark & Public Spot Finder** powered by **Publik AI**, **MapLibre GL JS v5 (3D Satellite Globe)**, and **OpenStreetMap**.
 
 Drop any screenshot, travel photo, clipboard paste (`⌘V`/`Ctrl+V`), or `.mp4`/`.mov` clip frame to pinpoint where it was filmed—100% free with your Publik account.
 

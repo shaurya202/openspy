@@ -9,7 +9,7 @@ import {
 } from "react";
 import maplibregl from "maplibre-gl";
 import type { CandidateLocation, LocateResult } from "@/types/openspy";
-import { createGeodesicCircleGeoJSON } from "@/lib/geo-utils";
+import { createGeodesicCircleGeoJSON, isValidCoord } from "@/lib/geo-utils";
 
 export interface GlobeMapHandle {
   flyToResult: (result: LocateResult) => void;
@@ -216,7 +216,17 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
     const mapRef = useRef<maplibregl.Map | null>(null);
     const markersRef = useRef<maplibregl.Marker[]>([]);
     const idleSpinRef = useRef<boolean>(true);
+    const isScanningRef = useRef<boolean>(Boolean(isScanning));
+    const onSelectCandidateRef = useRef(onSelectCandidate);
     const [mapReady, setMapReady] = useState(false);
+
+    useEffect(() => {
+      isScanningRef.current = Boolean(isScanning);
+    }, [isScanning]);
+
+    useEffect(() => {
+      onSelectCandidateRef.current = onSelectCandidate;
+    }, [onSelectCandidate]);
 
     const clearMarkers = () => {
       for (const m of markersRef.current) {
@@ -243,6 +253,11 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
       }
 
       if (res.confidence_tier === "neighborhood_radius") {
+        if (!isValidCoord(res.lat, res.lng)) {
+          radarSrc?.setData(EMPTY_FC);
+          arcsSrc?.setData(EMPTY_FC);
+          return;
+        }
         const circle = createGeodesicCircleGeoJSON(
           res.lng,
           res.lat,
@@ -254,6 +269,11 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
         });
         arcsSrc?.setData(EMPTY_FC);
       } else if (res.confidence_tier === "verified_pin") {
+        if (!isValidCoord(res.lat, res.lng)) {
+          radarSrc?.setData(EMPTY_FC);
+          arcsSrc?.setData(EMPTY_FC);
+          return;
+        }
         const ring = createGeodesicCircleGeoJSON(
           res.lng,
           res.lat,
@@ -265,8 +285,11 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
         });
         arcsSrc?.setData(EMPTY_FC);
       } else {
-        // regional_candidates: draw soft uncertainty circles around top 3 + connecting lines
-        const circles = res.candidates.map((c) =>
+        // regional_candidates: draw soft uncertainty circles around valid top 3 + connecting lines
+        const validCands = res.candidates.filter((c) =>
+          isValidCoord(c.lat, c.lng)
+        );
+        const circles = validCands.map((c) =>
           createGeodesicCircleGeoJSON(c.lng, c.lat, 35_000)
         );
         radarSrc?.setData({
@@ -274,7 +297,7 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
           features: circles,
         });
 
-        const coords = res.candidates.map((c) => [c.lng, c.lat]);
+        const coords = validCands.map((c) => [c.lng, c.lat]);
         if (coords.length >= 2) {
           arcsSrc?.setData({
             type: "FeatureCollection",
@@ -301,6 +324,7 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
       idleSpinRef.current = false;
 
       if (res.confidence_tier === "verified_pin") {
+        if (!isValidCoord(res.lat, res.lng)) return;
         map.flyTo({
           center: [res.lng, res.lat],
           zoom: 16.4,
@@ -310,6 +334,7 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
           essential: true,
         });
       } else if (res.confidence_tier === "neighborhood_radius") {
+        if (!isValidCoord(res.lat, res.lng)) return;
         const radiusKm = Math.max(2, (res.radius_meters || 5000) / 1000);
         const zoom = radiusKm <= 3 ? 12.6 : radiusKm <= 7 ? 11.4 : 10.4;
         map.flyTo({
@@ -322,18 +347,19 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
         });
       } else if (res.candidates.length > 0) {
         const bounds = new maplibregl.LngLatBounds();
-        for (const c of res.candidates) {
-          if (Number.isFinite(c.lng) && Number.isFinite(c.lat)) {
-            bounds.extend([c.lng, c.lat]);
-          }
+        const validCands = res.candidates.filter((c) =>
+          isValidCoord(c.lat, c.lng)
+        );
+        for (const c of validCands) {
+          bounds.extend([c.lng, c.lat]);
         }
-        if (!bounds.isEmpty()) {
+        if (!bounds.isEmpty() && validCands.length > 0) {
           const ne = bounds.getNorthEast();
           const sw = bounds.getSouthWest();
           const span =
             Math.abs(ne.lng - sw.lng) + Math.abs(ne.lat - sw.lat);
           if (span < 0.05) {
-            const top = res.candidates[0]!;
+            const top = validCands[0]!;
             map.flyTo({
               center: [top.lng, top.lat],
               zoom: 7.5,
@@ -359,7 +385,7 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
       },
       flyToCandidate: (cand) => {
         const map = mapRef.current;
-        if (!map) return;
+        if (!map || !isValidCoord(cand.lat, cand.lng)) return;
         idleSpinRef.current = false;
         map.flyTo({
           center: [cand.lng, cand.lat],
@@ -479,7 +505,7 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
           const zoom = map.getZoom();
           if (zoom < 3.5) {
             const center = map.getCenter();
-            const speed = isScanning ? 0.016 : 0.0045;
+            const speed = isScanningRef.current ? 0.016 : 0.0045;
             map.setCenter([center.lng + dt * speed, center.lat]);
           }
         }
@@ -495,7 +521,6 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
         map.remove();
         mapRef.current = null;
       };
-      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     // Render markers & radar overlays whenever result or activeCandidateRank updates
@@ -511,6 +536,7 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
       }
 
       if (result.confidence_tier === "verified_pin") {
+        if (!isValidCoord(result.lat, result.lng)) return;
         map.setPaintProperty("openspy-radar-fill", "fill-color", "#10b981");
         map.setPaintProperty("openspy-radar-stroke", "line-color", "#10b981");
 
@@ -528,6 +554,7 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
           .addTo(map);
         markersRef.current.push(marker);
       } else if (result.confidence_tier === "neighborhood_radius") {
+        if (!isValidCoord(result.lat, result.lng)) return;
         map.setPaintProperty("openspy-radar-fill", "fill-color", "#22d3ee");
         map.setPaintProperty("openspy-radar-stroke", "line-color", "#22d3ee");
 
@@ -549,6 +576,7 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
         map.setPaintProperty("openspy-radar-stroke", "line-color", "#f59e0b");
 
         for (const cand of result.candidates) {
+          if (!isValidCoord(cand.lat, cand.lng)) continue;
           const isSelected = activeCandidateRank === cand.rank;
           const el = document.createElement("button");
           el.type = "button";
@@ -560,7 +588,7 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
           el.innerHTML = `<span>#${cand.rank}</span><span>${cand.probability_percent}%</span>`;
           el.addEventListener("click", (e) => {
             e.stopPropagation();
-            onSelectCandidate?.(cand);
+            onSelectCandidateRef.current?.(cand);
           });
           const marker = new maplibregl.Marker({ element: el, anchor: "center" })
             .setLngLat([cand.lng, cand.lat])
@@ -568,7 +596,6 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
           markersRef.current.push(marker);
         }
       }
-      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [mapReady, result, activeCandidateRank]);
 
     return (

@@ -22,6 +22,36 @@ export const MODELS = {
   smart: "publik-smart",
 } as const;
 
+const PUBLIK_TIER_MODELS = new Set<string>([
+  MODELS.fast,
+  MODELS.balanced,
+  MODELS.smart,
+]);
+
+export function isPublikUrl(baseURL: string): boolean {
+  return baseURL.toLowerCase().includes("publikhq.com");
+}
+
+export function isValidPublikModelId(modelId: string): boolean {
+  const trimmed = modelId.trim();
+  if (!trimmed || /\s/.test(trimmed)) return false;
+  if (PUBLIK_TIER_MODELS.has(trimmed)) return true;
+  return /^[^\s/]+\/[^\s/]+(?:\/[^\s/]+)*$/.test(trimmed);
+}
+
+export function sanitizeModelForProvider(
+  modelId: string | null | undefined,
+  baseURL: string,
+  fallbackModel: string
+): string {
+  const trimmed = modelId?.trim() ?? "";
+  if (!trimmed) return fallbackModel;
+  if (isPublikUrl(baseURL)) {
+    return isValidPublikModelId(trimmed) ? trimmed : fallbackModel;
+  }
+  return /\s/.test(trimmed) ? fallbackModel : trimmed;
+}
+
 export const PUBLIK_CRED_COOKIE = "publik_cred";
 export const OWN_CRED_COOKIE = "openspy_own_cred";
 
@@ -600,15 +630,18 @@ export function emptyWalletSummary(
  * Computes the hosted_web gate status for the current visitor request.
  */
 export async function ensureSignedIn(
-  cookies: CookieStoreLike
+  cookies: CookieStoreLike,
+  options?: { allowProvision?: boolean }
 ): Promise<{
   status: PublikGateStatus;
   updatedCred?: PublikCookieCredential | null;
   clearCred?: boolean;
 }> {
+  const allowProvision = options?.allowProvision ?? true;
+
   const own = parseOwnCredCookie(cookies.get(OWN_CRED_COOKIE)?.value);
   if (own) {
-    const isPublik = own.baseURL.includes("publikhq.com");
+    const isPublik = isPublikUrl(own.baseURL);
     if (isPublik && own.apiKey.startsWith("pk_")) {
       const w = await readWallet(own.apiKey, own.baseURL, "own_key", {
         telemetryEnabled: true,
@@ -659,6 +692,17 @@ export async function ensureSignedIn(
     );
 
     if (w.status === 401 || w.status === 403) {
+      if (!allowProvision) {
+        return {
+          status: {
+            authenticated: false,
+            state: "initializing",
+            claimUrl: null,
+            hasAppToken: Boolean(getAppToken()),
+            wallet: emptyWalletSummary("unauthenticated"),
+          },
+        };
+      }
       // Key revoked or expired: clear and reprovision if app token exists
       const reprov = await provisionVisitorInstall();
       if (reprov.credential) {
@@ -724,17 +768,19 @@ export async function ensureSignedIn(
         claimed: true,
         claim_url: w.claim_url ?? existingCred.claim_url,
       };
-      const event = shouldSendTelemetryEvent(updated, false);
-      if (event) {
-        void trackTelemetry({
-          event,
-          apiKey: updated.key,
-          installId: updated.install_id,
-          usageOptIn: updated.usage,
-        });
-        updated.event_at = now;
+      if (allowProvision) {
+        const event = shouldSendTelemetryEvent(updated, false);
+        if (event) {
+          void trackTelemetry({
+            event,
+            apiKey: updated.key,
+            installId: updated.install_id,
+            usageOptIn: updated.usage,
+          });
+          updated.event_at = now;
+        }
+        updated.seen_at = now;
       }
-      updated.seen_at = now;
 
       return {
         status: {
@@ -764,11 +810,6 @@ export async function ensureSignedIn(
   if (envKey) {
     const w = await readWallet(envKey, DEFAULT_BASE_URL, "publik_env");
     if (w.summary) {
-      void trackTelemetry({
-        event: "app_opened",
-        apiKey: envKey,
-        installId: randomUUID(),
-      });
       return {
         status: {
           authenticated: true,
@@ -779,6 +820,18 @@ export async function ensureSignedIn(
         },
       };
     }
+  }
+
+  if (!allowProvision) {
+    return {
+      status: {
+        authenticated: false,
+        state: "initializing",
+        claimUrl: null,
+        hasAppToken: Boolean(getAppToken()),
+        wallet: emptyWalletSummary("unauthenticated"),
+      },
+    };
   }
 
   // Try provisioning a new visitor install using pat_ app token
@@ -851,7 +904,7 @@ export async function selfTest(): Promise<{ ok: boolean; line: string }> {
 
     return {
       ok: true,
-      line: `publik self-test: ok ${APP_SLUG} ${APP_VERSION} — ✓ publik verified`,
+      line: `publik self-test: ok ${APP_SLUG} ${APP_VERSION}`,
     };
   } catch (err) {
     const msg =
