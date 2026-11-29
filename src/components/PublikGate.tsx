@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import type { PublikGateStatus } from "@/types/openspy";
+import { useDialogA11y } from "@/lib/use-dialog-a11y";
 
 interface PublikGateProps {
   status: PublikGateStatus;
@@ -39,6 +40,9 @@ export function PublikGate({
 
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollStopAtRef = useRef<number>(0);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useDialogA11y(true, dialogRef, onDismiss);
 
   useEffect(() => {
     return () => {
@@ -148,7 +152,12 @@ export function PublikGate({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#04060a]/78 px-4 py-8 overflow-y-auto backdrop-blur-sm">
+    <div
+      onClick={(e) => {
+        if (onDismiss && e.target === e.currentTarget) onDismiss();
+      }}
+      className="openspy-scrim-in fixed inset-0 z-50 flex items-center justify-center bg-[#04060a]/78 px-4 py-8 overflow-y-auto backdrop-blur-sm"
+    >
       {/* Subtle orbital horizon rings */}
       <div
         aria-hidden="true"
@@ -158,7 +167,14 @@ export function PublikGate({
         <div className="absolute left-1/2 top-[58%] -translate-x-1/2 -translate-y-1/2 w-[780px] h-[780px] rounded-full border border-slate-500/10" />
       </div>
 
-      <div className="relative z-10 w-full max-w-md rounded-2xl border border-slate-700/40 bg-[#0b1018]/92 backdrop-blur-xl p-7 shadow-2xl">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Sign in to OpenSpy"
+        className="openspy-modal-in openspy-modal relative z-10 w-full max-w-md rounded-2xl border border-slate-700/40 p-7"
+      >
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-cyan-400/35 bg-cyan-500/10 text-cyan-300">

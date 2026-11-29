@@ -216,6 +216,7 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
     const mapRef = useRef<maplibregl.Map | null>(null);
     const markersRef = useRef<maplibregl.Marker[]>([]);
     const idleSpinRef = useRef<boolean>(true);
+    const reducedMotionRef = useRef<boolean>(false);
     const isScanningRef = useRef<boolean>(Boolean(isScanning));
     const onSelectCandidateRef = useRef(onSelectCandidate);
     const [mapReady, setMapReady] = useState(false);
@@ -318,10 +319,13 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
       }
     };
 
+    const flyDuration = (ms: number) => (reducedMotionRef.current ? 0 : ms);
+
     const flyToResultInternal = (res: LocateResult) => {
       const map = mapRef.current;
       if (!map || res.status === "refused_private") return;
       idleSpinRef.current = false;
+      const animate = !reducedMotionRef.current;
 
       if (res.confidence_tier === "verified_pin") {
         if (!isValidCoord(res.lat, res.lng)) return;
@@ -330,8 +334,9 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
           zoom: 16.4,
           pitch: 56,
           bearing: -18,
-          duration: 3000,
-          essential: true,
+          duration: flyDuration(3000),
+          animate,
+          essential: animate,
         });
       } else if (res.confidence_tier === "neighborhood_radius") {
         if (!isValidCoord(res.lat, res.lng)) return;
@@ -342,8 +347,9 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
           zoom,
           pitch: 36,
           bearing: 0,
-          duration: 2700,
-          essential: true,
+          duration: flyDuration(2700),
+          animate,
+          essential: animate,
         });
       } else if (res.candidates.length > 0) {
         const bounds = new maplibregl.LngLatBounds();
@@ -364,8 +370,9 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
               center: [top.lng, top.lat],
               zoom: 7.5,
               pitch: 20,
-              duration: 2500,
-              essential: true,
+              duration: flyDuration(2500),
+              animate,
+              essential: animate,
             });
           } else {
             map.fitBounds(bounds, {
@@ -376,8 +383,9 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
                   ? { top: 120, bottom: 120, left: 390, right: 410 }
                   : { top: 100, bottom: 100, left: 24, right: 24 },
               maxZoom: 7.5,
-              duration: 2600,
-              essential: true,
+              duration: flyDuration(2600),
+              animate,
+              essential: animate,
             });
           }
         }
@@ -392,26 +400,30 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
         const map = mapRef.current;
         if (!map || !isValidCoord(cand.lat, cand.lng)) return;
         idleSpinRef.current = false;
+        const animate = !reducedMotionRef.current;
         map.flyTo({
           center: [cand.lng, cand.lat],
           zoom: 8.2,
           pitch: 32,
           bearing: 0,
-          duration: 2100,
-          essential: true,
+          duration: flyDuration(2100),
+          animate,
+          essential: animate,
         });
       },
       resetOrbitalView: () => {
         const map = mapRef.current;
         if (!map) return;
-        idleSpinRef.current = true;
+        idleSpinRef.current = !reducedMotionRef.current;
+        const animate = !reducedMotionRef.current;
         map.flyTo({
           center: [12, 24],
           zoom: 1.85,
           pitch: 12,
           bearing: 0,
-          duration: 2200,
-          essential: true,
+          duration: flyDuration(2200),
+          animate,
+          essential: animate,
         });
       },
       captureSnapshot: () => {
@@ -501,12 +513,25 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
       map.on("touchstart", stopIdle);
       map.on("wheel", stopIdle);
 
+      const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+      const syncMotionPref = () => {
+        reducedMotionRef.current = motionQuery.matches;
+        if (motionQuery.matches) idleSpinRef.current = false;
+      };
+      syncMotionPref();
+      motionQuery.addEventListener("change", syncMotionPref);
+
       let frameId = 0;
       let lastTime = performance.now();
       const tickSpin = (now: number) => {
         const dt = Math.min(100, now - lastTime);
         lastTime = now;
-        if (idleSpinRef.current && map.loaded() && !map.isMoving()) {
+        if (
+          !reducedMotionRef.current &&
+          idleSpinRef.current &&
+          map.loaded() &&
+          !map.isMoving()
+        ) {
           const zoom = map.getZoom();
           if (zoom < 3.5) {
             const center = map.getCenter();
@@ -521,6 +546,7 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
       mapRef.current = map;
 
       return () => {
+        motionQuery.removeEventListener("change", syncMotionPref);
         cancelAnimationFrame(frameId);
         clearMarkers();
         map.remove();
@@ -585,7 +611,7 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
           const isSelected = activeCandidateRank === cand.rank;
           const el = document.createElement("button");
           el.type = "button";
-          el.className = `group relative flex items-center gap-1.5 px-2 py-1 rounded-md border font-mono text-[11px] transition-all cursor-pointer shadow-lg ${
+          el.className = `openspy-press group relative flex items-center gap-1.5 px-2 py-1 rounded-md border font-mono text-[11px] transition-transform duration-150 ease-out cursor-pointer shadow-lg ${
             isSelected
               ? "bg-amber-400 text-[#06080c] border-amber-200 scale-110 font-semibold z-20"
               : "bg-[#090d14]/90 text-amber-300 border-amber-400/45 hover:border-amber-300"

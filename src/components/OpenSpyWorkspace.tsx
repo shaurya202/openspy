@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Globe2, Layers } from "lucide-react";
 import type {
   CandidateLocation,
   ExifMetadata,
@@ -74,11 +73,23 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [exportingCard, setExportingCard] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [mapSnapshot, setMapSnapshot] = useState<string | null>(null);
-  const [mobileViewGlobe, setMobileViewGlobe] = useState(false);
+  const [sheetDetent, setSheetDetent] = useState<"peek" | "half" | "full">(
+    "half"
+  );
+  const [sheetDragDy, setSheetDragDy] = useState(0);
+  const [sheetDragging, setSheetDragging] = useState(false);
 
   const globeRef = useRef<GlobeMapHandle | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const sheetDragRef = useRef<{
+    startY: number;
+    lastY: number;
+    lastT: number;
+    vy: number;
+    moved: boolean;
+  } | null>(null);
   const initFetchedRef = useRef(false);
   const scanAbortRef = useRef<AbortController | null>(null);
   const ocrTextRef = useRef<string | null>(null);
@@ -179,7 +190,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
   );
 
   const runAiLocate = useCallback(
-    async (base64: string, thumbnail: string) => {
+    async (base64: string, thumbnail: string, overrideMode?: ScanMode) => {
       if (!gateStatus.authenticated) {
         requestSignIn(
           "AI visual recon needs a free Publik account or your own API key. EXIF and on-device sign reading stay free."
@@ -192,8 +203,9 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
       scanAbortRef.current = controller;
 
       setIsScanning(true);
-      setMobileViewGlobe(false);
+      setSheetDetent("half");
       setErrorMsg(null);
+      setExportError(null);
       setPaymentRequired(null);
       setSteps([
         {
@@ -212,7 +224,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
           body: JSON.stringify({
             imageBase64: base64,
             mimeType: "image/jpeg",
-            mode,
+            mode: overrideMode ?? mode,
             modelOverride: selectedModel,
             ocrText: ocrTextRef.current,
           }),
@@ -427,7 +439,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
       abortActiveScan();
       ocrTextRef.current = null;
       setIsScanning(false);
-      setMobileViewGlobe(false);
+      setSheetDetent("half");
       setErrorMsg(null);
       setPaymentRequired(null);
       setResult(null);
@@ -526,7 +538,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
       abortActiveScan();
       ocrTextRef.current = null;
       setIsScanning(false);
-      setMobileViewGlobe(false);
+      setSheetDetent("half");
       setErrorMsg(null);
       setPaymentRequired(null);
       setResult(null);
@@ -564,7 +576,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
     (item: ScanHistoryItem) => {
       abortActiveScan();
       setIsScanning(false);
-      setMobileViewGlobe(false);
+      setSheetDetent("half");
       ocrTextRef.current = null;
       setPreviewDataUrl(item.thumbnailDataUrl);
       setThumbDataUrl(item.thumbnailDataUrl);
@@ -591,6 +603,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
   const handleExportSpotCard = useCallback(async () => {
     if (!result) return;
     setExportingCard(true);
+    setExportError(null);
     try {
       const snap = globeRef.current?.captureSnapshot() ?? null;
       setMapSnapshot(snap);
@@ -616,7 +629,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
       link.href = canvas.toDataURL("image/png");
       link.click();
     } catch {
-      setErrorMsg("Could not export 9:16 Spot Card image.");
+      setExportError("Could not export 9:16 Spot Card image.");
     } finally {
       setExportingCard(false);
     }
@@ -626,7 +639,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
     abortActiveScan();
     ocrTextRef.current = null;
     setIsScanning(false);
-    setMobileViewGlobe(false);
+    setSheetDetent("half");
     setPreviewDataUrl(null);
     setThumbDataUrl(null);
     setProcessedBase64(null);
@@ -637,6 +650,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
     setActiveCandidateRank(null);
     setPaymentRequired(null);
     setErrorMsg(null);
+    setExportError(null);
     globeRef.current?.resetOrbitalView();
   };
 
@@ -654,6 +668,79 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
     result?.source === "exif" || result?.source === "deterministic"
       ? result.source
       : null;
+
+  if (!gateStatus.authenticated) {
+    return (
+      <main className="relative h-screen w-screen overflow-hidden bg-[#04060a]">
+        <PublikGate
+          status={gateStatus}
+          onStatusChange={setGateStatus}
+          reason={gateReason}
+        />
+      </main>
+    );
+  }
+
+  const hasSheetContent = Boolean(result || isScanning || previewDataUrl);
+  const mobileSheetHeight = !hasSheetContent
+    ? "auto"
+    : sheetDetent === "peek"
+      ? "7.5rem"
+      : sheetDetent === "full"
+        ? "84dvh"
+        : "52dvh";
+
+  const handleSheetPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const now = performance.now();
+    sheetDragRef.current = {
+      startY: e.clientY,
+      lastY: e.clientY,
+      lastT: now,
+      vy: 0,
+      moved: false,
+    };
+    setSheetDragging(true);
+  };
+
+  const handleSheetPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const state = sheetDragRef.current;
+    if (!state) return;
+    const now = performance.now();
+    const dt = Math.max(1, now - state.lastT);
+    state.vy = ((e.clientY - state.lastY) / dt) * 1000;
+    state.lastY = e.clientY;
+    state.lastT = now;
+
+    const dy = e.clientY - state.startY;
+    if (Math.abs(dy) > 6) state.moved = true;
+    // Rubber-band when pulling past full/peek bounds
+    setSheetDragDy(dy < -160 ? -160 + (dy + 160) * 0.25 : dy > 160 ? 160 + (dy - 160) * 0.25 : dy);
+  };
+
+  const handleSheetPointerUp = () => {
+    const state = sheetDragRef.current;
+    if (!state) return;
+    sheetDragRef.current = null;
+    setSheetDragging(false);
+
+    if (!state.moved) {
+      setSheetDetent((prev) =>
+        prev === "peek" ? "half" : prev === "half" ? "full" : "half"
+      );
+      setSheetDragDy(0);
+      return;
+    }
+
+    // Apple momentum projection: (v / 1000) * d / (1 - d) with d = 0.99
+    const projectedDy = sheetDragDy + (state.vy / 1000) * (0.99 / 0.01);
+    if (projectedDy < -90) {
+      setSheetDetent((prev) => (prev === "peek" ? "half" : "full"));
+    } else if (projectedDy > 90) {
+      setSheetDetent((prev) => (prev === "full" ? "half" : "peek"));
+    }
+    setSheetDragDy(0);
+  };
 
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#04060a]">
@@ -678,65 +765,90 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
         onResetGlobe={() => globeRef.current?.resetOrbitalView()}
       />
 
-      {/* Floating Panels Layer */}
-      <div
-        className={`pointer-events-none fixed inset-x-0 top-[74px] bottom-16 md:bottom-4 z-20 flex-col md:flex-row items-start justify-between gap-3 px-3 sm:px-5 overflow-y-auto md:overflow-visible ${
-          mobileViewGlobe ? "hidden md:flex" : "flex"
-        }`}
-      >
-        <DropConsole
-          mode={mode}
-          onModeChange={setMode}
-          previewDataUrl={previewDataUrl}
-          privacyReport={privacyReport}
-          exifMeta={exifMeta}
-          isScanning={isScanning}
-          steps={steps}
-          paymentRequired={paymentRequired}
-          errorMsg={errorMsg}
-          onImageSelected={handleImageSelected}
-          onVideoFrameCaptured={handleVideoFrameCaptured}
-          onRunAiVisual={handleRunAiVisual}
-          canRunAi={Boolean(processedBase64 && thumbDataUrl)}
-          localMatchSource={localMatchSource}
-          authenticated={gateStatus.authenticated}
-          onClearMedia={handleClearMedia}
-          onOpenSettings={handleOpenSettings}
-        />
-
-        {result && (
-          <ClueDeductionPanel
-            result={result}
-            activeCandidateRank={activeCandidateRank}
-            onSelectCandidate={handleSelectCandidate}
-            onExportCard={handleExportSpotCard}
-            exportingCard={exportingCard}
-          />
-        )}
-      </div>
-
-      {/* Mobile Floating Globe / Clues Toggle Pill */}
-      {result && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 md:hidden">
+      {/* Floating Panels Layer (Desktop side-by-side; Mobile bottom sheet) */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 md:top-[4.625rem] md:bottom-4 z-20 flex flex-col md:flex-row items-stretch md:items-start justify-end md:justify-between gap-0 md:gap-3 md:px-5">
+        <div
+          style={
+            hasSheetContent
+              ? {
+                  height:
+                    sheetDragDy !== 0
+                      ? `calc(${mobileSheetHeight} - ${sheetDragDy}px)`
+                      : mobileSheetHeight,
+                  transition: sheetDragging
+                    ? "none"
+                    : "height 260ms cubic-bezier(0.22, 1, 0.36, 1)",
+                }
+              : undefined
+          }
+          className="pointer-events-auto flex flex-col w-full max-h-[86dvh] openspy-glass rounded-t-2xl border-t border-x border-slate-700/45 overflow-hidden md:contents"
+        >
+          {/* Mobile Sheet Drag Handle */}
           <button
             type="button"
-            onClick={() => setMobileViewGlobe((v) => !v)}
-            className="flex items-center gap-2 rounded-full border border-cyan-400/50 bg-[#090d14]/94 px-4 py-2 text-xs font-mono text-cyan-200 shadow-2xl backdrop-blur-xl cursor-pointer"
+            onPointerDown={handleSheetPointerDown}
+            onPointerMove={handleSheetPointerMove}
+            onPointerUp={handleSheetPointerUp}
+            onPointerCancel={handleSheetPointerUp}
+            aria-label="Resize panel"
+            className="flex md:hidden w-full shrink-0 items-center justify-center py-2.5 touch-none cursor-grab active:cursor-grabbing"
           >
-            {mobileViewGlobe ? (
-              <>
-                <Layers className="h-3.5 w-3.5 text-cyan-300" />
-                <span>View Clues &amp; Upload</span>
-              </>
-            ) : (
-              <>
-                <Globe2 className="h-3.5 w-3.5 text-cyan-300" />
-                <span>View Globe</span>
-              </>
-            )}
+            <span className="h-1 w-9 rounded-full bg-slate-500/60" />
           </button>
+
+          <div className="flex-1 overflow-y-auto overscroll-contain openspy-scroll md:contents">
+            <DropConsole
+              mode={mode}
+              onModeChange={setMode}
+              previewDataUrl={previewDataUrl}
+              privacyReport={privacyReport}
+              exifMeta={exifMeta}
+              isScanning={isScanning}
+              steps={steps}
+              paymentRequired={paymentRequired}
+              errorMsg={errorMsg}
+              onImageSelected={handleImageSelected}
+              onVideoFrameCaptured={handleVideoFrameCaptured}
+              onRunAiVisual={handleRunAiVisual}
+              canRunAi={Boolean(processedBase64 && thumbDataUrl)}
+              localMatchSource={localMatchSource}
+              authenticated={gateStatus.authenticated}
+              onClearMedia={handleClearMedia}
+              onCancelScan={() => {
+                abortActiveScan();
+                setIsScanning(false);
+              }}
+              onDismissError={() => setErrorMsg(null)}
+              onOpenSettings={handleOpenSettings}
+              compactMobile={Boolean(result && !isScanning)}
+            />
+
+            {result && (
+              <ClueDeductionPanel
+                result={result}
+                activeCandidateRank={activeCandidateRank}
+                onSelectCandidate={handleSelectCandidate}
+                onExportCard={handleExportSpotCard}
+                exportingCard={exportingCard}
+                exportError={exportError}
+                onDismissExportError={() => setExportError(null)}
+                canRerunDeep={Boolean(
+                  processedBase64 &&
+                    thumbDataUrl &&
+                    mode === "quick" &&
+                    !isScanning &&
+                    result.status === "located"
+                )}
+                onRerunDeep={() => {
+                  if (!processedBase64 || !thumbDataUrl) return;
+                  setMode("deep");
+                  void runAiLocate(processedBase64, thumbDataUrl, "deep");
+                }}
+              />
+            )}
+          </div>
         </div>
-      )}
+      </div>
 
       {/* Offscreen 9:16 Spot Card Template for PNG Export */}
       <SpotCardTemplate
