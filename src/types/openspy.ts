@@ -68,7 +68,7 @@ export interface PrivacyReport {
 export interface LocateResult {
   id: string;
   createdAt: number;
-  source: "exif" | "ai_vision";
+  source: "exif" | "ai_vision" | "deterministic";
   mode: ScanMode;
   status: "located" | "refused_private";
   refusal_reason?: string;

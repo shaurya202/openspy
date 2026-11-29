@@ -369,7 +369,12 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
             });
           } else {
             map.fitBounds(bounds, {
-              padding: { top: 120, bottom: 120, left: 390, right: 410 },
+              // Desktop keeps the candidate pins clear of the side panels;
+              // narrow screens must not reserve that much width.
+              padding:
+                window.innerWidth >= 1024
+                  ? { top: 120, bottom: 120, left: 390, right: 410 }
+                  : { top: 100, bottom: 100, left: 24, right: 24 },
               maxZoom: 7.5,
               duration: 2600,
               essential: true,

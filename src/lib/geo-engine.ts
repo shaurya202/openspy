@@ -14,6 +14,7 @@ import {
   topUpUrlFrom402,
 } from "@/lib/publik";
 import { isValidCoord } from "@/lib/geo-utils";
+import { classifyOsmPlace, rankSignLines } from "@/lib/deterministic-engine";
 
 const OSM_USER_AGENT = "OpenSpy/0.1.0 (https://github.com/shaurya202/openspy)";
 
@@ -232,6 +233,7 @@ export async function runPass1Vision(params: {
   model: string;
   imageBase64: string;
   mimeType: string;
+  ocrText?: string;
 }): Promise<{
   extraction: Pass1Extraction;
   modelUsed: string;
@@ -248,7 +250,9 @@ export async function runPass1Vision(params: {
       content: [
         {
           type: "text",
-          text: "Analyze all geographic, architectural, linguistic, transit, and environmental clues in this public scene and return the structured JSON.",
+          text: params.ocrText
+            ? `On-device OCR read these sign lines from the image: ${params.ocrText.slice(0, 800)}\n\nAnalyze all geographic, architectural, linguistic, transit, and environmental clues in this public scene and return the structured JSON.`
+            : "Analyze all geographic, architectural, linguistic, transit, and environmental clues in this public scene and return the structured JSON.",
         },
         {
           type: "image_url",
@@ -545,6 +549,7 @@ export async function runPass2Grounding(params: {
   mode: ScanMode;
   canUsePublikSearch: boolean;
   provider: { baseURL: string; apiKey: string };
+  ocrText?: string;
 }): Promise<{
   searchSources: SearchSource[];
   osmPlaces: OsmPlace[];
@@ -575,8 +580,12 @@ export async function runPass2Grounding(params: {
     }
   }
 
-  // Build deduplicated OSM queries from Pass 1 osm_queries + initial_candidates
+  // Build deduplicated OSM queries. OCR sign lines come first: they are
+  // deterministic evidence, unlike model guesses.
   const osmQuerySet: string[] = [];
+  for (const q of params.ocrText ? rankSignLines(params.ocrText) : []) {
+    if (!osmQuerySet.includes(q)) osmQuerySet.push(q);
+  }
   for (const q of params.extraction.osm_queries) {
     if (q && !osmQuerySet.includes(q)) osmQuerySet.push(q);
   }
@@ -781,7 +790,9 @@ export async function runPass3Synthesis(params: {
     return params.osmPlaces[idx] ?? null;
   };
 
-  const primaryOsm = pickOsm(synth.osm_match_index) ?? params.osmPlaces[0] ?? null;
+  // Only a place the synthesis pass actually referenced counts as grounding.
+  // Blindly taking osmPlaces[0] produced false street-level pins.
+  const primaryOsm = pickOsm(synth.osm_match_index);
   const pass1Top = params.extraction.initial_candidates[0];
 
   let lat = Number.NaN;
@@ -810,8 +821,12 @@ export async function runPass3Synthesis(params: {
   // Enforce honest tier radius bounds
   let radiusMeters = Number(synth.radius_meters) || 5000;
   if (tier === "verified_pin") {
-    if (!primaryOsm && params.searchSources.length === 0) {
-      // Never fake a street-level verified pin without OSM or web verification!
+    const osmKind = primaryOsm ? classifyOsmPlace(primaryOsm) : null;
+    if (
+      (osmKind && osmKind !== "poi") ||
+      (!primaryOsm && params.searchSources.length === 0)
+    ) {
+      // A country/state centroid or an unverified model guess is not a pin.
       tier = "neighborhood_radius";
       radiusMeters = 4500;
     } else {
@@ -826,7 +841,7 @@ export async function runPass3Synthesis(params: {
   const candidates: CandidateLocation[] = (synth.candidates ?? [])
     .slice(0, 3)
     .map((c, idx) => {
-      const osm = pickOsm(c.osm_match_index) ?? params.osmPlaces[idx] ?? null;
+      const osm = pickOsm(c.osm_match_index);
       const p1Cand = params.extraction.initial_candidates[idx];
 
       let cLat = Number.NaN;

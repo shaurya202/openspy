@@ -45,6 +45,10 @@ const { runPass2Grounding, runPass3Synthesis } = await import(
   "../src/lib/geo-engine"
 );
 
+const { buildDeterministicResult, rankSignLines } = await import(
+  "../src/lib/deterministic-engine"
+);
+
 type Pass1Extraction = import("../src/lib/geo-engine").Pass1Extraction;
 
 function makeCookies(entries: Record<string, string>) {
@@ -281,6 +285,112 @@ test("runPass2Grounding queries Nominatim serially and falls back to Photon when
     assert.equal(isValidCoord(synth.lat, synth.lng), true);
     assert.equal(synth.lat, 37.9715);
     assert.equal(synth.lng, 23.7257);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("rankSignLines keeps distinctive place names and drops generic signage", () => {
+  const lines = rankSignLines("OPEN\nPHARMACY\nACROPOLIS MUSEUM\nWELCOME");
+  assert.deepEqual(lines, ["ACROPOLIS MUSEUM"]);
+});
+
+test("buildDeterministicResult refuses weak matches and never pins a single-word sign", () => {
+  const place = {
+    display_name: "Acropolis, Athens, Greece",
+    lat: 37.9715,
+    lng: 23.7257,
+    type: "attraction",
+    className: "tourism",
+    city: "Athens",
+    country: "Greece",
+  };
+
+  const single = buildDeterministicResult({
+    matches: [{ line: "ACROPOLIS", place, score: 1 }],
+    mode: "quick",
+  });
+  assert.equal(single?.confidence_tier, "neighborhood_radius");
+
+  const multi = buildDeterministicResult({
+    matches: [
+      {
+        line: "ACROPOLIS MUSEUM",
+        place: { ...place, display_name: "Acropolis Museum, Athens, Greece" },
+        score: 1,
+      },
+    ],
+    mode: "quick",
+  });
+  assert.equal(multi?.confidence_tier, "verified_pin");
+
+  const weak = buildDeterministicResult({
+    matches: [{ line: "ACROPOLIS", place, score: 0.4 }],
+    mode: "quick",
+  });
+  assert.equal(weak, null);
+});
+
+test("runPass3Synthesis downgrades a verified pin when OSM only returned a country centroid", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                confidence_tier: "verified_pin",
+                spot_name: "Somewhere in Greece",
+                city: "",
+                region: "",
+                country: "Greece",
+                radius_meters: 60,
+                osm_match_index: 0,
+                deduction_summary: "Country centroid.",
+                candidates: [],
+              }),
+            },
+          },
+        ],
+      }),
+      { status: 200, headers: { "content-type": "application/json" } }
+    )) as typeof fetch;
+
+  try {
+    const extraction: Pass1Extraction = {
+      is_private_interior: false,
+      scene_summary: "A whitewashed alley.",
+      specificity_assessment: "landmark_or_signage",
+      clues: [],
+      search_queries: [],
+      osm_queries: [],
+      initial_candidates: [],
+    };
+
+    const result = await runPass3Synthesis({
+      baseURL: "https://publikhq.com/api/v1",
+      apiKey: "pk_test",
+      mode: "quick",
+      extraction,
+      searchSources: [],
+      osmPlaces: [
+        {
+          index: 0,
+          query: "Greece",
+          display_name: "Greece",
+          lat: 39,
+          lng: 22,
+          type: "administrative",
+          className: "boundary",
+        },
+      ],
+      modelUsedInPass1: MODELS.balanced,
+      fallbackUsed: false,
+    });
+
+    assert.equal(result.confidence_tier, "neighborhood_radius");
+    assert.ok(result.radius_meters >= 2000);
   } finally {
     globalThis.fetch = originalFetch;
   }

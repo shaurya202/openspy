@@ -8,18 +8,26 @@ import {
   Loader2,
   RefreshCw,
   ShieldCheck,
+  X,
 } from "lucide-react";
 import type { PublikGateStatus } from "@/types/openspy";
 
 interface PublikGateProps {
   status: PublikGateStatus;
   onStatusChange: (next: PublikGateStatus) => void;
+  onDismiss?: () => void;
+  reason?: string | null;
 }
 
 const POLL_INTERVAL_MS = 3_000;
 const POLL_MAX_MS = 10 * 60 * 1000;
 
-export function PublikGate({ status, onStatusChange }: PublikGateProps) {
+export function PublikGate({
+  status,
+  onStatusChange,
+  onDismiss,
+  reason,
+}: PublikGateProps) {
   const [waiting, setWaiting] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [showOwnKeyForm, setShowOwnKeyForm] = useState(false);
@@ -37,6 +45,21 @@ export function PublikGate({ status, onStatusChange }: PublikGateProps) {
       if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
     };
   }, []);
+
+  // Opening the modal can be the first request after a cold start; retry the
+  // status GET once so a pending install gets provisioned.
+  useEffect(() => {
+    if (status.state !== "initializing") return;
+    const timer = setTimeout(() => {
+      fetch("/api/publik/status", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((next: PublikGateStatus | null) => {
+          if (next) onStatusChange(next);
+        })
+        .catch(() => {});
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [status.state, onStatusChange]);
 
   const pollStatusOnce = async (): Promise<boolean> => {
     try {
@@ -125,7 +148,7 @@ export function PublikGate({ status, onStatusChange }: PublikGateProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#05070b] px-4 py-8 overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#04060a]/78 px-4 py-8 overflow-y-auto backdrop-blur-sm">
       {/* Subtle orbital horizon rings */}
       <div
         aria-hidden="true"
@@ -150,15 +173,33 @@ export function PublikGate({ status, onStatusChange }: PublikGateProps) {
               </p>
             </div>
           </div>
-          <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-mono text-emerald-300">
-            <ShieldCheck className="h-3 w-3" />
-            ANTI-DOXXING
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-mono text-emerald-300">
+              <ShieldCheck className="h-3 w-3" />
+              ANTI-DOXXING
+            </span>
+            {onDismiss && (
+              <button
+                type="button"
+                onClick={onDismiss}
+                aria-label="Close sign-in"
+                className="flex h-7 w-7 items-center justify-center rounded-md border border-slate-700/60 text-slate-400 transition hover:border-slate-500 hover:text-white cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
         </div>
+
+        {reason && (
+          <p className="mb-4 rounded-lg border border-cyan-400/25 bg-cyan-500/10 px-3 py-2 text-[11px] leading-relaxed text-cyan-100">
+            {reason}
+          </p>
+        )}
 
         <div className="rounded-xl border border-slate-800 bg-[#070a10]/80 p-4 mb-5">
           <h2 className="text-sm font-medium text-slate-100 mb-1.5">
-            Sign in with publik
+            Optional: unlock AI visual recon
           </h2>
           {status.state === "initializing" ? (
             <p className="text-xs text-slate-300 leading-relaxed">
@@ -172,21 +213,15 @@ export function PublikGate({ status, onStatusChange }: PublikGateProps) {
             </p>
           ) : status.state === "needs_setup" ? (
             <p className="text-xs text-slate-300 leading-relaxed">
-              This instance does not have a Publik app token (
-              <code className="font-mono text-cyan-300">
-                publik-app-token.txt
-              </code>{" "}
-              or{" "}
-              <code className="font-mono text-cyan-300">PUBLIK_APP_TOKEN</code>
-              ) configured yet. Configure the app token or enter your own
-              Publik / OpenAI-compatible API key below.
+              AI recon is not configured on this instance yet. EXIF GPS and
+              on-device sign reading still work with no account. Add your own
+              Publik or OpenAI-compatible API key below to enable AI.
             </p>
           ) : (
             <p className="text-xs text-slate-300 leading-relaxed">
-              OpenSpy runs 100% free with your Publik account. Click{" "}
-              <strong className="text-slate-100">Sign in with publik</strong>,
-              approve in your browser, and the 3D satellite globe will unlock
-              automatically.
+              EXIF GPS and on-device sign reading work with no account. Sign in
+              with publik to add AI visual clue analysis — free with your
+              Publik account.
             </p>
           )}
           {note && (
@@ -247,6 +282,16 @@ export function PublikGate({ status, onStatusChange }: PublikGateProps) {
               {showOwnKeyForm ? "Hide custom key" : "Use my own API key"}
             </span>
           </button>
+
+          {onDismiss && (
+            <button
+              type="button"
+              onClick={onDismiss}
+              className="mt-1 w-full rounded-lg px-4 py-2 text-xs text-slate-400 transition hover:text-slate-200 cursor-pointer"
+            >
+              Continue without an account
+            </button>
+          )}
         </div>
 
         {showOwnKeyForm && (
@@ -285,7 +330,7 @@ export function PublikGate({ status, onStatusChange }: PublikGateProps) {
               disabled={savingKey}
               className="w-full rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-[#05070b] transition hover:bg-white cursor-pointer disabled:opacity-50"
             >
-              {savingKey ? "Connecting..." : "Save Key & Enter Globe"}
+              {savingKey ? "Connecting..." : "Save key & enable AI"}
             </button>
           </form>
         )}

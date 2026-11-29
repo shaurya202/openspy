@@ -298,7 +298,13 @@ export function SpotCardTemplate({
           }}
         >
           <span>OpenSpy · Public Spaces Only</span>
-          <span>Powered by Publik AI + OSM</span>
+          <span>
+            {result.source === "ai_vision"
+              ? "AI vision + OSM"
+              : result.source === "exif"
+                ? "On-device EXIF + OSM"
+                : "On-device OCR + OSM"}
+          </span>
         </div>
       </div>
     </div>

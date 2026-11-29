@@ -24,7 +24,9 @@ import {
   extractExifGps,
   processImageForRecon,
   warmupFaceDetector,
+  type ProcessedImagePayload,
 } from "@/lib/privacy-pipeline";
+import { readSignage } from "@/lib/ocr";
 import {
   clearScanHistory,
   deleteScanHistory,
@@ -65,6 +67,8 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
     top_up_url: string | null;
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [gateOpen, setGateOpen] = useState(false);
+  const [gateReason, setGateReason] = useState<string | null>(null);
 
   const [historyItems, setHistoryItems] = useState<ScanHistoryItem[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -77,6 +81,8 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const initFetchedRef = useRef(false);
   const scanAbortRef = useRef<AbortController | null>(null);
+  const ocrTextRef = useRef<string | null>(null);
+  const scanTokenRef = useRef(0);
 
   // Persist initial provisioned cookie (guarded against StrictMode double-fire) & load IndexedDB history
   useEffect(() => {
@@ -93,13 +99,17 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
     listScanHistory().then(setHistoryItems).catch(() => {});
   }, []);
 
-  // Warm up local MediaPipe FaceDetector shortly after authentication without starving WebGL rAF
+  // Warm up local MediaPipe FaceDetector shortly after load without starving WebGL rAF
   useEffect(() => {
-    if (!gateStatus.authenticated) return;
     const timer = setTimeout(() => {
       warmupFaceDetector();
     }, 250);
     return () => clearTimeout(timer);
+  }, []);
+
+  // Close the sign-in modal as soon as a session lands
+  useEffect(() => {
+    if (gateStatus.authenticated) setGateOpen(false);
   }, [gateStatus.authenticated]);
 
   // Active session telemetry heartbeat every 30 minutes while authenticated
@@ -139,14 +149,44 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
   );
 
   const abortActiveScan = useCallback(() => {
+    scanTokenRef.current += 1;
     if (scanAbortRef.current) {
       scanAbortRef.current.abort();
       scanAbortRef.current = null;
     }
   }, []);
 
+  const requestSignIn = useCallback((reason?: string) => {
+    setGateReason(reason ?? null);
+    setGateOpen(true);
+  }, []);
+
+  const applyResult = useCallback(
+    (res: LocateResult, thumbnail: string) => {
+      setResult(res);
+      if (
+        res.confidence_tier === "regional_candidates" &&
+        res.candidates.length > 0
+      ) {
+        setActiveCandidateRank(res.candidates[0]!.rank);
+      } else {
+        setActiveCandidateRank(null);
+      }
+      globeRef.current?.flyToResult(res);
+      void persistResultToHistory(res, thumbnail);
+    },
+    [persistResultToHistory]
+  );
+
   const runAiLocate = useCallback(
     async (base64: string, thumbnail: string) => {
+      if (!gateStatus.authenticated) {
+        requestSignIn(
+          "AI visual recon needs a free Publik account or your own API key. EXIF and on-device sign reading stay free."
+        );
+        return;
+      }
+
       abortActiveScan();
       const controller = new AbortController();
       scanAbortRef.current = controller;
@@ -174,8 +214,16 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
             mimeType: "image/jpeg",
             mode,
             modelOverride: selectedModel,
+            ocrText: ocrTextRef.current,
           }),
         });
+
+        if (res.status === 401) {
+          requestSignIn(
+            "AI visual recon needs a free Publik account or your own API key."
+          );
+          return;
+        }
 
         if (res.status === 402) {
           const body = (await res.json().catch(() => ({}))) as {
@@ -227,17 +275,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
             } else if (evt.type === "error") {
               setErrorMsg(evt.message);
             } else if (evt.type === "result") {
-              setResult(evt.result);
-              if (
-                evt.result.confidence_tier === "regional_candidates" &&
-                evt.result.candidates.length > 0
-              ) {
-                setActiveCandidateRank(evt.result.candidates[0]!.rank);
-              } else {
-                setActiveCandidateRank(null);
-              }
-              globeRef.current?.flyToResult(evt.result);
-              void persistResultToHistory(evt.result, thumbnail);
+              applyResult(evt.result, thumbnail);
             }
           }
         }
@@ -268,12 +306,126 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
         }
       }
     },
-    [abortActiveScan, mode, persistResultToHistory, selectedModel]
+    [
+      abortActiveScan,
+      applyResult,
+      gateStatus.authenticated,
+      mode,
+      requestSignIn,
+      selectedModel,
+    ]
+  );
+
+  const analyzeProcessedImage = useCallback(
+    async (processed: ProcessedImagePayload) => {
+      const token = scanTokenRef.current;
+      setIsScanning(true);
+      setSteps((prev) => [
+        ...prev,
+        {
+          type: "step",
+          step: "On-device Sign Reading",
+          detail:
+            "Running OCR in your browser — the image stays on this device.",
+        },
+      ]);
+
+      try {
+        const reading = await readSignage(processed.dataUrl);
+        if (scanTokenRef.current !== token) return;
+
+        ocrTextRef.current = reading?.text ?? null;
+
+        if (!reading?.text) {
+          setSteps((prev) => [
+            ...prev,
+            {
+              type: "step",
+              step: "No readable signage",
+              detail: "No usable sign text found on device.",
+            },
+          ]);
+          if (!gateStatus.authenticated) {
+            requestSignIn(
+              "No sign text was found locally. AI visual recon needs a free Publik account or your own API key."
+            );
+            return;
+          }
+          await runAiLocate(processed.base64, processed.thumbnailDataUrl);
+          return;
+        }
+
+        const firstLine = reading.text
+          .split(/\r?\n/)
+          .find((line) => line.trim())
+          ?.trim();
+        setSteps((prev) => [
+          ...prev,
+          {
+            type: "step",
+            step: "OpenStreetMap Grounding",
+            detail: `Matching on-device text${
+              firstLine ? ` "${firstLine.slice(0, 48)}"` : ""
+            } to real OSM places...`,
+          },
+        ]);
+
+        const groundRes = await fetch("/api/ground", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ text: reading.text, mode }),
+        });
+        if (scanTokenRef.current !== token) return;
+
+        const grounded = groundRes.ok
+          ? ((await groundRes.json()) as { result: LocateResult | null }).result
+          : null;
+
+        if (grounded) {
+          setSteps((prev) => [
+            ...prev,
+            {
+              type: "step",
+              step: "Deterministic OSM Lock",
+              detail: `${grounded.spot_name} · zero AI cost. AI recon is optional.`,
+            },
+          ]);
+          applyResult(grounded, processed.thumbnailDataUrl);
+          return;
+        }
+
+        setSteps((prev) => [
+          ...prev,
+          {
+            type: "step",
+            step: "No confident local match",
+            detail:
+              "Sign text did not resolve to a specific OpenStreetMap place.",
+          },
+        ]);
+
+        if (!gateStatus.authenticated) {
+          requestSignIn(
+            "Local clues were not enough. AI visual recon needs a free Publik account or your own API key."
+          );
+          return;
+        }
+        await runAiLocate(processed.base64, processed.thumbnailDataUrl);
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error ? err.message : "Local analysis failed."
+        );
+      } finally {
+        setIsScanning(false);
+      }
+    },
+    [applyResult, gateStatus.authenticated, mode, requestSignIn, runAiLocate]
   );
 
   const handleImageSelected = useCallback(
     async (file: File, sourceKind: "image" | "clipboard") => {
       abortActiveScan();
+      ocrTextRef.current = null;
       setIsScanning(false);
       setMobileViewGlobe(false);
       setErrorMsg(null);
@@ -353,14 +505,11 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
             exif,
           };
 
-          setResult(exifResult);
-          setActiveCandidateRank(null);
-          globeRef.current?.flyToResult(exifResult);
-          void persistResultToHistory(exifResult, processed.thumbnailDataUrl);
+          applyResult(exifResult, processed.thumbnailDataUrl);
           return;
         }
 
-        await runAiLocate(processed.base64, processed.thumbnailDataUrl);
+        await analyzeProcessedImage(processed);
       } catch (err) {
         setErrorMsg(
           err instanceof Error
@@ -369,12 +518,13 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
         );
       }
     },
-    [abortActiveScan, mode, persistResultToHistory, runAiLocate]
+    [abortActiveScan, analyzeProcessedImage, applyResult, mode]
   );
 
   const handleVideoFrameCaptured = useCallback(
     async (video: HTMLVideoElement) => {
       abortActiveScan();
+      ocrTextRef.current = null;
       setIsScanning(false);
       setMobileViewGlobe(false);
       setErrorMsg(null);
@@ -388,7 +538,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
         setThumbDataUrl(processed.thumbnailDataUrl);
         setProcessedBase64(processed.base64);
         setPrivacyReport(processed.privacy);
-        await runAiLocate(processed.base64, processed.thumbnailDataUrl);
+        await analyzeProcessedImage(processed);
       } catch (err) {
         setErrorMsg(
           err instanceof Error
@@ -397,10 +547,10 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
         );
       }
     },
-    [abortActiveScan, runAiLocate]
+    [abortActiveScan, analyzeProcessedImage]
   );
 
-  const handleRunAiOnExifPhoto = useCallback(async () => {
+  const handleRunAiVisual = useCallback(async () => {
     if (!processedBase64 || !thumbDataUrl) return;
     await runAiLocate(processedBase64, thumbDataUrl);
   }, [processedBase64, runAiLocate, thumbDataUrl]);
@@ -415,6 +565,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
       abortActiveScan();
       setIsScanning(false);
       setMobileViewGlobe(false);
+      ocrTextRef.current = null;
       setPreviewDataUrl(item.thumbnailDataUrl);
       setThumbDataUrl(item.thumbnailDataUrl);
       setProcessedBase64(null);
@@ -473,6 +624,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
 
   const handleClearMedia = () => {
     abortActiveScan();
+    ocrTextRef.current = null;
     setIsScanning(false);
     setMobileViewGlobe(false);
     setPreviewDataUrl(null);
@@ -488,14 +640,20 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
     globeRef.current?.resetOrbitalView();
   };
 
-  if (!gateStatus.authenticated) {
-    return (
-      <PublikGate
-        status={gateStatus}
-        onStatusChange={(next) => setGateStatus(next)}
-      />
-    );
-  }
+  const handleOpenSettings = useCallback(() => {
+    if (!gateStatus.authenticated) {
+      requestSignIn(
+        "Sign in to manage Publik usage or add your own API key. Local EXIF and sign reading need no account."
+      );
+      return;
+    }
+    setSettingsOpen(true);
+  }, [gateStatus.authenticated, requestSignIn]);
+
+  const localMatchSource =
+    result?.source === "exif" || result?.source === "deterministic"
+      ? result.source
+      : null;
 
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#04060a]">
@@ -513,9 +671,10 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
         mode={mode}
         onModeChange={setMode}
         wallet={gateStatus.wallet}
+        authenticated={gateStatus.authenticated}
         historyCount={historyItems.length}
         onOpenHistory={() => setHistoryOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={handleOpenSettings}
         onResetGlobe={() => globeRef.current?.resetOrbitalView()}
       />
 
@@ -537,9 +696,12 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
           errorMsg={errorMsg}
           onImageSelected={handleImageSelected}
           onVideoFrameCaptured={handleVideoFrameCaptured}
-          onRunAiOnExifPhoto={handleRunAiOnExifPhoto}
+          onRunAiVisual={handleRunAiVisual}
+          canRunAi={Boolean(processedBase64 && thumbDataUrl)}
+          localMatchSource={localMatchSource}
+          authenticated={gateStatus.authenticated}
           onClearMedia={handleClearMedia}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={handleOpenSettings}
         />
 
         {result && (
@@ -610,6 +772,16 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
         onSelectModel={setSelectedModel}
         onStatusUpdate={setGateStatus}
       />
+
+      {/* On-demand Publik sign-in / own-key modal */}
+      {gateOpen && (
+        <PublikGate
+          status={gateStatus}
+          onStatusChange={setGateStatus}
+          onDismiss={() => setGateOpen(false)}
+          reason={gateReason}
+        />
+      )}
     </main>
   );
 }

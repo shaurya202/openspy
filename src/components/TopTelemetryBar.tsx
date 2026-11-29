@@ -15,6 +15,7 @@ interface TopTelemetryBarProps {
   mode: ScanMode;
   onModeChange: (mode: ScanMode) => void;
   wallet: PublikWalletSummary;
+  authenticated: boolean;
   historyCount: number;
   onOpenHistory: () => void;
   onOpenSettings: () => void;
@@ -25,12 +26,14 @@ export function TopTelemetryBar({
   mode,
   onModeChange,
   wallet,
+  authenticated,
   historyCount,
   onOpenHistory,
   onOpenSettings,
   onResetGlobe,
 }: TopTelemetryBarProps) {
   const usageBadgeLabel = (() => {
+    if (!authenticated) return "SIGN IN";
     if (wallet.hasCustomKey && !wallet.handle && wallet.used_percent === null) {
       return "CUSTOM KEY";
     }
@@ -108,7 +111,7 @@ export function TopTelemetryBar({
           type="button"
           onClick={onOpenSettings}
           className="flex items-center gap-1.5 rounded-lg border border-slate-700/60 bg-slate-900/70 px-2.5 py-1.5 text-[11px] font-mono text-slate-200 transition hover:border-cyan-400/40 cursor-pointer"
-          title="Publik Account & Usage"
+          title="AI Account & Usage"
         >
           <span
             className={`h-1.5 w-1.5 rounded-full ${

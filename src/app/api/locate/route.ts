@@ -24,6 +24,7 @@ interface LocateRequestBody {
   mimeType?: string;
   mode?: ScanMode;
   modelOverride?: string | null;
+  ocrText?: string;
 }
 
 export async function POST(req: NextRequest) {
@@ -65,6 +66,7 @@ export async function POST(req: NextRequest) {
 
   const mode: ScanMode = body.mode === "deep" ? "deep" : "quick";
   const mimeType = body.mimeType || "image/jpeg";
+  const ocrText = body.ocrText?.slice(0, 2000) || undefined;
 
   const defaultPass1Model = mode === "deep" ? MODELS.smart : MODELS.balanced;
   const requestedModel = sanitizeModelForProvider(
@@ -111,6 +113,7 @@ export async function POST(req: NextRequest) {
           model: requestedModel,
           imageBase64: body.imageBase64!,
           mimeType,
+          ocrText,
         });
 
         if (fallbackUsed) {
@@ -184,6 +187,7 @@ export async function POST(req: NextRequest) {
           mode,
           canUsePublikSearch,
           provider: { baseURL: provider.baseURL, apiKey: provider.apiKey },
+          ocrText,
         });
 
         if (searchSources.length > 0) {

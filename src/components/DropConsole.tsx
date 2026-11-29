@@ -41,7 +41,10 @@ interface DropConsoleProps {
     sourceKind: "image" | "clipboard"
   ) => Promise<void>;
   onVideoFrameCaptured: (video: HTMLVideoElement) => Promise<void>;
-  onRunAiOnExifPhoto: () => Promise<void>;
+  onRunAiVisual: () => Promise<void>;
+  canRunAi: boolean;
+  localMatchSource: "exif" | "deterministic" | null;
+  authenticated: boolean;
   onClearMedia: () => void;
   onOpenSettings: () => void;
 }
@@ -58,7 +61,10 @@ export function DropConsole({
   errorMsg,
   onImageSelected,
   onVideoFrameCaptured,
-  onRunAiOnExifPhoto,
+  onRunAiVisual,
+  canRunAi,
+  localMatchSource,
+  authenticated,
   onClearMedia,
   onOpenSettings,
 }: DropConsoleProps) {
@@ -210,7 +216,8 @@ export function DropConsole({
             Drop screenshot, photo, or clip
           </p>
           <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-            Pinpoint any café, beach, street, or travel spot.
+            Pinpoint any café, beach, street, or travel spot. EXIF &amp;
+            on-device sign reading need no account.
           </p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-mono text-slate-400">
             <span className="inline-flex items-center gap-1 rounded border border-slate-700/70 bg-slate-900/80 px-2 py-0.5">
@@ -399,29 +406,39 @@ export function DropConsole({
             </div>
           )}
 
-          {/* Zero-Cost EXIF GPS Hit Banner */}
-          {exifMeta?.hasGps && (
+          {/* Zero-cost local match: EXIF GPS or on-device sign reading */}
+          {localMatchSource && (
             <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3 space-y-2">
               <div className="flex items-center justify-between text-[11px] font-mono text-emerald-300">
                 <span className="flex items-center gap-1.5">
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  EXIF GPS DETECTED · ZERO API COST
+                  {localMatchSource === "exif"
+                    ? "EXIF GPS DETECTED · ZERO API COST"
+                    : "SIGN MATCH · ZERO API COST"}
                 </span>
               </div>
               <p className="text-[11px] text-slate-300 leading-relaxed">
-                Exact coordinates extracted directly from photo metadata in
-                your browser.
-                {exifMeta.cameraModel ? ` (${exifMeta.cameraModel})` : ""}
+                {localMatchSource === "exif"
+                  ? `Exact coordinates extracted directly from photo metadata in your browser.${
+                      exifMeta?.cameraModel ? ` (${exifMeta.cameraModel})` : ""
+                    }`
+                  : "On-device sign reading matched this photo to a real OpenStreetMap place. The image never left your browser for this result."}
               </p>
-              <button
-                type="button"
-                onClick={onRunAiOnExifPhoto}
-                disabled={isScanning}
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-400/40 bg-[#090d14]/80 px-3 py-1.5 text-[11px] font-mono text-emerald-200 transition hover:bg-emerald-500/15 cursor-pointer disabled:opacity-50"
-              >
-                <ScanSearch className="h-3.5 w-3.5" />
-                <span>Run AI Visual Clue Breakdown anyway</span>
-              </button>
+              {canRunAi && (
+                <button
+                  type="button"
+                  onClick={onRunAiVisual}
+                  disabled={isScanning}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-400/40 bg-[#090d14]/80 px-3 py-1.5 text-[11px] font-mono text-emerald-200 transition hover:bg-emerald-500/15 cursor-pointer disabled:opacity-50"
+                >
+                  <ScanSearch className="h-3.5 w-3.5" />
+                  <span>
+                    {authenticated
+                      ? "Run AI visual recon for more clues"
+                      : "Sign in for AI visual recon"}
+                  </span>
+                </button>
+              )}
             </div>
           )}
         </div>
