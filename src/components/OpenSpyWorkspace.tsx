@@ -67,6 +67,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [gateOpen, setGateOpen] = useState(false);
+  const [gateDismissed, setGateDismissed] = useState(false);
   const [gateReason, setGateReason] = useState<string | null>(null);
 
   const [historyItems, setHistoryItems] = useState<ScanHistoryItem[]>([]);
@@ -669,12 +670,13 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
       ? result.source
       : null;
 
-  if (!gateStatus.authenticated) {
+  if (!gateStatus.authenticated && !gateDismissed) {
     return (
       <main className="relative h-screen w-screen overflow-hidden bg-[#04060a]">
         <PublikGate
           status={gateStatus}
           onStatusChange={setGateStatus}
+          onDismiss={() => setGateDismissed(true)}
           reason={gateReason}
         />
       </main>
