@@ -100,30 +100,89 @@ export interface CookieStoreLike {
 }
 
 /**
- * Reads the public `pat_` app token from `process.env.PUBLIK_APP_TOKEN` or
- * `publik-app-token.txt` in the project directory or nearest ancestor.
+ * Runtime env read. Bracket access stays a real `process.env` lookup so a
+ * Vercel value (including a Sensitive one that exists only at runtime) is
+ * not missed because a build-time empty string was inlined.
  */
-export function getAppToken(): string {
-  const envToken = process.env.PUBLIK_APP_TOKEN?.trim();
-  if (envToken && envToken.startsWith("pat_")) {
-    return envToken;
-  }
+function readEnv(name: string): string {
+  const value = process.env[name];
+  if (typeof value !== "string") return "";
+  return value
+    .replace(/^\uFEFF/, "")
+    .trim()
+    .replace(/^['"]+|['"]+$/g, "")
+    .trim();
+}
 
+/**
+ * Accepts a `pat_` app token pasted with quotes, a Bearer prefix, or
+ * surrounding whitespace. A `pk_` key is not an app token.
+ */
+export function normalizeAppToken(raw: string | undefined | null): string {
+  if (!raw) return "";
+  const match = raw.match(/pat_[A-Za-z0-9_]+/);
+  return match?.[0] ?? "";
+}
+
+function readTokenFile(): { raw: string; found: boolean } {
+  // `publik-app-token.txt` is a literal so the file tracer can see it.
+  const candidates = [join(process.cwd(), "publik-app-token.txt")];
   let dir = process.cwd();
   for (;;) {
-    const candidate = join(dir, "publik-app-token.txt");
-    if (existsSync(candidate)) {
-      const value = readFileSync(candidate, "utf8").trim();
-      if (value.startsWith("pat_")) {
-        return value;
-      }
-    }
     const parent = dirname(dir);
     if (parent === dir) break;
     dir = parent;
+    candidates.push(join(dir, "publik-app-token.txt"));
   }
 
-  return "";
+  for (const candidate of candidates) {
+    if (!existsSync(candidate)) continue;
+    try {
+      return { raw: readFileSync(candidate, "utf8"), found: true };
+    } catch {
+      return { raw: "", found: true };
+    }
+  }
+  return { raw: "", found: false };
+}
+
+export interface AppTokenRead {
+  token: string;
+  /** A value was present in the env or the token file, but it is not a pat_ token. */
+  rejectedNonPat: boolean;
+  fileFound: boolean;
+}
+
+/**
+ * Reads the app token from `PUBLIK_APP_TOKEN` or `publik-app-token.txt`
+ * in the project directory or nearest ancestor.
+ */
+export function readAppToken(): AppTokenRead {
+  const envRaw = readEnv("PUBLIK_APP_TOKEN");
+  const envToken = normalizeAppToken(envRaw);
+  if (envToken) {
+    return { token: envToken, rejectedNonPat: false, fileFound: false };
+  }
+
+  const file = readTokenFile();
+  const fileToken = normalizeAppToken(file.raw);
+  if (fileToken) {
+    return { token: fileToken, rejectedNonPat: false, fileFound: true };
+  }
+
+  const rejectedNonPat = Boolean(envRaw.trim() || file.raw.trim());
+  return { token: "", rejectedNonPat, fileFound: file.found };
+}
+
+export function getAppToken(): string {
+  return readAppToken().token;
+}
+
+export function appTokenSetupMessage(read: AppTokenRead = readAppToken()): string {
+  if (read.rejectedNonPat) {
+    return "PUBLIK_APP_TOKEN is set on the server, but it is not a pat_ app token. Use the openspy listing token from https://publikhq.com/developers, then redeploy.";
+  }
+  return "Missing publik-app-token.txt or PUBLIK_APP_TOKEN on server. Set PUBLIK_APP_TOKEN (a pat_ token) for Production on the Vercel project, then redeploy.";
 }
 
 export function parsePublikCredCookie(
@@ -230,7 +289,7 @@ export function resolveVisitorProvider(
     };
   }
 
-  const envKey = process.env.PUBLIK_API_KEY?.trim();
+  const envKey = readEnv("PUBLIK_API_KEY").trim();
   if (envKey) {
     return {
       kind: "publik",
@@ -252,12 +311,12 @@ export async function provisionVisitorInstall(): Promise<{
   credential: PublikCookieCredential | null;
   errorMessage?: string;
 }> {
-  const appToken = getAppToken();
+  const appTokenRead = readAppToken();
+  const appToken = appTokenRead.token;
   if (!appToken.startsWith("pat_")) {
     return {
       credential: null,
-      errorMessage:
-        "Missing publik-app-token.txt or PUBLIK_APP_TOKEN on server.",
+      errorMessage: appTokenSetupMessage(appTokenRead),
     };
   }
 
@@ -806,7 +865,7 @@ export async function ensureSignedIn(
   }
 
   // Env fallback when visitor has no custom key and no publik_cred cookie
-  const envKey = process.env.PUBLIK_API_KEY?.trim();
+  const envKey = readEnv("PUBLIK_API_KEY").trim();
   if (envKey) {
     const w = await readWallet(envKey, DEFAULT_BASE_URL, "publik_env");
     if (w.summary) {
@@ -867,7 +926,7 @@ export async function ensureSignedIn(
  */
 export async function selfTest(): Promise<{ ok: boolean; line: string }> {
   try {
-    const envKey = process.env.PUBLIK_API_KEY?.trim();
+    const envKey = readEnv("PUBLIK_API_KEY").trim();
     let testKey = envKey || "";
     let installId: string | null = null;
 

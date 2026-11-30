@@ -45,6 +45,10 @@ interface DropConsoleProps {
   canRunAi: boolean;
   localMatchSource: "exif" | "deterministic" | null;
   authenticated: boolean;
+  aiAvailability: "ready" | "optional" | "unavailable" | "pending";
+  aiNotice: string | null;
+  onRequestSignIn: () => void;
+  onDismissAiNotice: () => void;
   onClearMedia: () => void;
   onCancelScan: () => void;
   onDismissError: () => void;
@@ -68,6 +72,10 @@ export function DropConsole({
   canRunAi,
   localMatchSource,
   authenticated,
+  aiAvailability,
+  aiNotice,
+  onRequestSignIn,
+  onDismissAiNotice,
   onClearMedia,
   onCancelScan,
   onDismissError,
@@ -213,6 +221,72 @@ export function DropConsole({
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
+        </div>
+      )}
+
+      {aiAvailability === "unavailable" && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-xs leading-relaxed text-amber-100"
+        >
+          AI visual recon is not available on this server. A photo can still
+          be located from EXIF GPS or on-device sign reading. Sign in with
+          Publik will appear here after the server is given its Publik app
+          token.
+        </div>
+      )}
+
+      {aiAvailability === "optional" && (
+        <div className="rounded-xl border border-cyan-400/30 bg-cyan-500/10 px-3 py-2.5 text-xs leading-relaxed text-cyan-50">
+          <p>
+            EXIF GPS and on-device sign reading work with no account. Sign in
+            with Publik before you upload if you want AI visual recon.
+          </p>
+          <button
+            type="button"
+            onClick={onRequestSignIn}
+            className="openspy-press mt-2 inline-flex items-center gap-1.5 rounded-lg bg-cyan-400 px-3 py-1.5 text-[11px] font-semibold text-[#05070b] hover:bg-cyan-300 cursor-pointer"
+          >
+            Sign in with Publik
+          </button>
+        </div>
+      )}
+
+      {aiAvailability === "pending" && !authenticated && (
+        <div
+          role="status"
+          className="rounded-xl border border-slate-700 bg-slate-900/70 px-3 py-2.5 text-xs leading-relaxed text-slate-300"
+        >
+          Checking whether Sign in with Publik is available. EXIF GPS and
+          on-device sign reading work either way.
+        </div>
+      )}
+
+      {aiNotice && (
+        <div
+          role="status"
+          className="flex items-start justify-between gap-2 rounded-xl border border-cyan-400/30 bg-cyan-500/10 px-3 py-2.5 text-xs leading-relaxed text-cyan-50"
+        >
+          <div className="space-y-2">
+            <p>{aiNotice}</p>
+            {aiAvailability === "optional" && (
+              <button
+                type="button"
+                onClick={onRequestSignIn}
+                className="openspy-press inline-flex items-center gap-1.5 rounded-lg bg-cyan-400 px-3 py-1.5 text-[11px] font-semibold text-[#05070b] hover:bg-cyan-300 cursor-pointer"
+              >
+                Sign in with Publik
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onDismissAiNotice}
+            aria-label="Dismiss AI notice"
+            className="openspy-press flex h-7 w-7 shrink-0 items-center justify-center rounded text-cyan-200 hover:text-white cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
@@ -494,14 +568,16 @@ export function DropConsole({
                 <button
                   type="button"
                   onClick={onRunAiVisual}
-                  disabled={isScanning}
+                  disabled={isScanning || aiAvailability === "unavailable"}
                   className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-400/40 bg-[#090d14]/80 px-3 py-1.5 text-[11px] font-mono text-emerald-200 transition hover:bg-emerald-500/15 cursor-pointer disabled:opacity-50"
                 >
                   <ScanSearch className="h-3.5 w-3.5" />
                   <span>
                     {authenticated
                       ? "Run AI visual recon for more clues"
-                      : "Sign in for AI visual recon"}
+                      : aiAvailability === "unavailable"
+                        ? "AI visual recon is not available"
+                        : "Sign in for AI visual recon"}
                   </span>
                 </button>
               )}

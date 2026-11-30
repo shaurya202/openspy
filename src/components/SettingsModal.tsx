@@ -70,7 +70,10 @@ export function SettingsModal({
 
   const refreshWallet = async () => {
     try {
-      const res = await fetch("/api/publik/status", { cache: "no-store" });
+      const res = await fetch("/api/publik/status", {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
       if (res.ok) {
         const next = (await res.json()) as PublikGateStatus;
         onStatusUpdate(next);

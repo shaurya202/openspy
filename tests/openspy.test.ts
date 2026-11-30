@@ -32,6 +32,8 @@ const {
   resolveVisitorProvider,
   ensureSignedIn,
   topUpUrlFrom402,
+  normalizeAppToken,
+  getAppToken,
   MODELS,
   OWN_CRED_COOKIE,
   PUBLIK_CRED_COOKIE,
@@ -39,6 +41,10 @@ const {
 
 const { isValidCoord, createGeodesicCircleGeoJSON } = await import(
   "../src/lib/geo-utils"
+);
+
+const { signInTarget, claimUrlWithReturn, inAppBrowserName } = await import(
+  "../src/lib/signin-navigation"
 );
 
 const { extractJsonObject, runPass1Vision, runPass2Grounding, runPass3Synthesis } =
@@ -103,6 +109,83 @@ test("createGeodesicCircleGeoJSON produces a closed polygon ring", () => {
   const ring = poly.geometry.coordinates[0]!;
   assert.equal(ring.length, 37);
   assert.deepEqual(ring[0], ring[ring.length - 1]);
+});
+
+test("phones sign in in the same tab; desktop uses a popup with a same-tab fallback", () => {
+  assert.equal(
+    signInTarget({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)" }),
+    "same-tab"
+  );
+  assert.equal(
+    signInTarget({
+      userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+      platform: "MacIntel",
+      maxTouchPoints: 5,
+    }),
+    "same-tab"
+  );
+  assert.equal(
+    signInTarget({ userAgent: "Mozilla/5.0 (Linux; Android 14)" }),
+    "same-tab"
+  );
+  assert.equal(
+    signInTarget({
+      userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+      platform: "MacIntel",
+      maxTouchPoints: 0,
+    }),
+    "popup"
+  );
+  assert.equal(
+    claimUrlWithReturn(
+      "https://publikhq.com/wallet?code=abc",
+      "https://geopenspy.vercel.app/#panel"
+    ),
+    "https://publikhq.com/wallet?code=abc&return_to=https%3A%2F%2Fgeopenspy.vercel.app%2F"
+  );
+  assert.equal(inAppBrowserName("Instagram 350.0.0"), "Instagram");
+  assert.equal(inAppBrowserName("Mozilla/5.0 Safari"), null);
+});
+
+test("normalizeAppToken accepts a quoted or Bearer pat token and rejects a pk key", () => {
+  assert.equal(normalizeAppToken('  "pat_openspy_example"  '), "pat_openspy_example");
+  assert.equal(normalizeAppToken("Bearer pat_openspy_example"), "pat_openspy_example");
+  assert.equal(
+    normalizeAppToken("PUBLIK_APP_TOKEN=pat_openspy_example"),
+    "pat_openspy_example"
+  );
+  assert.equal(normalizeAppToken("pk_live_example"), "");
+  assert.equal(normalizeAppToken(""), "");
+});
+
+test("getAppToken reads a quoted PUBLIK_APP_TOKEN at runtime", () => {
+  const original = process.env.PUBLIK_APP_TOKEN;
+  process.env.PUBLIK_APP_TOKEN = '"pat_openspy_example"';
+  try {
+    assert.equal(getAppToken(), "pat_openspy_example");
+  } finally {
+    if (original === undefined) delete process.env.PUBLIK_APP_TOKEN;
+    else process.env.PUBLIK_APP_TOKEN = original;
+  }
+});
+
+test("ensureSignedIn names a non-pat PUBLIK_APP_TOKEN instead of a missing file", async () => {
+  const originalToken = process.env.PUBLIK_APP_TOKEN;
+  const originalKey = process.env.PUBLIK_API_KEY;
+  process.env.PUBLIK_APP_TOKEN = "pk_not_an_app_token";
+  delete process.env.PUBLIK_API_KEY;
+  try {
+    const res = await ensureSignedIn(makeCookies({}), { allowProvision: true });
+    assert.equal(res.status.authenticated, false);
+    assert.equal(res.status.state, "needs_setup");
+    assert.equal(res.status.hasAppToken, false);
+    assert.match(res.status.message ?? "", /not a pat_/);
+  } finally {
+    if (originalToken === undefined) delete process.env.PUBLIK_APP_TOKEN;
+    else process.env.PUBLIK_APP_TOKEN = originalToken;
+    if (originalKey === undefined) delete process.env.PUBLIK_API_KEY;
+    else process.env.PUBLIK_API_KEY = originalKey;
+  }
 });
 
 test("ensureSignedIn with allowProvision: false returns initializing without minting", async () => {

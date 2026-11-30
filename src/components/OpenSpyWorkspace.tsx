@@ -33,6 +33,8 @@ import {
   saveScanHistory,
 } from "@/lib/history-db";
 
+const SKIP_ACCOUNT_KEY = "openspy.continueWithoutAccount";
+
 interface OpenSpyWorkspaceProps {
   initialGateStatus: PublikGateStatus;
 }
@@ -69,6 +71,9 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
   const [gateOpen, setGateOpen] = useState(false);
   const [gateDismissed, setGateDismissed] = useState(false);
   const [gateReason, setGateReason] = useState<string | null>(null);
+  const [accountSkipped, setAccountSkipped] = useState(false);
+  const [gateMounted, setGateMounted] = useState(false);
+  const [aiNotice, setAiNotice] = useState<string | null>(null);
 
   const [historyItems, setHistoryItems] = useState<ScanHistoryItem[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -100,7 +105,10 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
   useEffect(() => {
     if (!initFetchedRef.current) {
       initFetchedRef.current = true;
-      fetch("/api/publik/status", { cache: "no-store" })
+      fetch("/api/publik/status", {
+        cache: "no-store",
+        credentials: "same-origin",
+      })
         .then((r) => (r.ok ? r.json() : null))
         .then((next: PublikGateStatus | null) => {
           if (next) setGateStatus(next);
@@ -109,6 +117,32 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
     }
 
     listScanHistory().then(setHistoryItems).catch(() => {});
+
+    try {
+      setAccountSkipped(window.localStorage.getItem(SKIP_ACCOUNT_KEY) === "1");
+    } catch {
+      setAccountSkipped(false);
+    }
+    setGateMounted(true);
+
+    const refreshSession = () => {
+      if (document.visibilityState === "hidden") return;
+      fetch("/api/publik/status", {
+        cache: "no-store",
+        credentials: "same-origin",
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((next: PublikGateStatus | null) => {
+          if (next) setGateStatus(next);
+        })
+        .catch(() => {});
+    };
+    window.addEventListener("pageshow", refreshSession);
+    document.addEventListener("visibilitychange", refreshSession);
+    return () => {
+      window.removeEventListener("pageshow", refreshSession);
+      document.removeEventListener("visibilitychange", refreshSession);
+    };
   }, []);
 
   // Warm up local MediaPipe FaceDetector shortly after load without starving WebGL rAF
@@ -173,6 +207,25 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
     setGateOpen(true);
   }, []);
 
+  const rememberSkipAccount = useCallback(() => {
+    try {
+      window.localStorage.setItem(SKIP_ACCOUNT_KEY, "1");
+    } catch {
+      // Storage can throw in private mode. The in-memory flag still covers this visit.
+    }
+    setAccountSkipped(true);
+    setGateDismissed(true);
+    setGateOpen(false);
+  }, []);
+
+  const aiAvailability = gateStatus.authenticated
+    ? "ready"
+    : gateStatus.state === "needs_setup"
+      ? "unavailable"
+      : gateStatus.state === "sign_in"
+        ? "optional"
+        : "pending";
+
   const applyResult = useCallback(
     (res: LocateResult, thumbnail: string) => {
       setResult(res);
@@ -193,6 +246,12 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
   const runAiLocate = useCallback(
     async (base64: string, thumbnail: string, overrideMode?: ScanMode) => {
       if (!gateStatus.authenticated) {
+        if (gateStatus.state === "needs_setup") {
+          setAiNotice(
+            "AI visual recon is not available on this server. EXIF GPS and on-device sign reading are the only locators."
+          );
+          return;
+        }
         requestSignIn(
           "AI visual recon needs a free Publik account or your own API key. EXIF and on-device sign reading stay free."
         );
@@ -295,7 +354,10 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
 
         if (!controller.signal.aborted) {
           // Refresh wallet usage percentage after completion
-          fetch("/api/publik/status", { cache: "no-store" })
+          fetch("/api/publik/status", {
+            cache: "no-store",
+            credentials: "same-origin",
+          })
             .then((r) => (r.ok ? r.json() : null))
             .then((next: PublikGateStatus | null) => {
               if (next) setGateStatus(next);
@@ -323,6 +385,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
       abortActiveScan,
       applyResult,
       gateStatus.authenticated,
+      gateStatus.state,
       mode,
       requestSignIn,
       selectedModel,
@@ -359,8 +422,10 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
             },
           ]);
           if (!gateStatus.authenticated) {
-            requestSignIn(
-              "No sign text was found locally. AI visual recon needs a free Publik account or your own API key."
+            setAiNotice(
+              gateStatus.state === "needs_setup"
+                ? "No sign text was found, and AI visual recon is not available on this server."
+                : "No sign text was found locally. Sign in with Publik to run AI visual recon."
             );
             return;
           }
@@ -418,8 +483,10 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
         ]);
 
         if (!gateStatus.authenticated) {
-          requestSignIn(
-            "Local clues were not enough. AI visual recon needs a free Publik account or your own API key."
+          setAiNotice(
+            gateStatus.state === "needs_setup"
+              ? "Local clues were not enough, and AI visual recon is not available on this server."
+              : "Local clues were not enough for a pin. Sign in with Publik to run AI visual recon."
           );
           return;
         }
@@ -432,7 +499,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
         setIsScanning(false);
       }
     },
-    [applyResult, gateStatus.authenticated, mode, requestSignIn, runAiLocate]
+    [applyResult, gateStatus.authenticated, gateStatus.state, mode, runAiLocate]
   );
 
   const handleImageSelected = useCallback(
@@ -442,6 +509,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
       setIsScanning(false);
       setSheetDetent("half");
       setErrorMsg(null);
+      setAiNotice(null);
       setPaymentRequired(null);
       setResult(null);
       setSteps([
@@ -541,6 +609,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
       setIsScanning(false);
       setSheetDetent("half");
       setErrorMsg(null);
+      setAiNotice(null);
       setPaymentRequired(null);
       setResult(null);
       setExifMeta({ hasGps: false });
@@ -651,6 +720,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
     setActiveCandidateRank(null);
     setPaymentRequired(null);
     setErrorMsg(null);
+    setAiNotice(null);
     setExportError(null);
     globeRef.current?.resetOrbitalView();
   };
@@ -670,13 +740,20 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
       ? result.source
       : null;
 
-  if (!gateStatus.authenticated && !gateDismissed) {
+  if (!gateMounted) {
+    return (
+      <main className="relative h-screen w-screen overflow-hidden bg-[#04060a]" />
+    );
+  }
+
+  if (!gateStatus.authenticated && !accountSkipped && !gateDismissed) {
     return (
       <main className="relative h-screen w-screen overflow-hidden bg-[#04060a]">
         <PublikGate
           status={gateStatus}
           onStatusChange={setGateStatus}
           onDismiss={() => setGateDismissed(true)}
+          onContinueWithoutAccount={rememberSkipAccount}
           reason={gateReason}
         />
       </main>
@@ -815,6 +892,14 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
               canRunAi={Boolean(processedBase64 && thumbDataUrl)}
               localMatchSource={localMatchSource}
               authenticated={gateStatus.authenticated}
+              aiAvailability={aiAvailability}
+              aiNotice={aiNotice}
+              onRequestSignIn={() =>
+                requestSignIn(
+                  "Sign in with Publik to run AI visual recon. EXIF and on-device sign reading stay free."
+                )
+              }
+              onDismissAiNotice={() => setAiNotice(null)}
               onClearMedia={handleClearMedia}
               onCancelScan={() => {
                 abortActiveScan();
@@ -893,6 +978,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
           status={gateStatus}
           onStatusChange={setGateStatus}
           onDismiss={() => setGateOpen(false)}
+          onContinueWithoutAccount={rememberSkipAccount}
           reason={gateReason}
         />
       )}

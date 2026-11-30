@@ -12,11 +12,17 @@ import {
 } from "lucide-react";
 import type { PublikGateStatus } from "@/types/openspy";
 import { useDialogA11y } from "@/lib/use-dialog-a11y";
+import {
+  claimUrlWithReturn,
+  inAppBrowserName,
+  signInTarget,
+} from "@/lib/signin-navigation";
 
 interface PublikGateProps {
   status: PublikGateStatus;
   onStatusChange: (next: PublikGateStatus) => void;
   onDismiss?: () => void;
+  onContinueWithoutAccount?: () => void;
   reason?: string | null;
 }
 
@@ -27,6 +33,7 @@ export function PublikGate({
   status,
   onStatusChange,
   onDismiss,
+  onContinueWithoutAccount,
   reason,
 }: PublikGateProps) {
   const [waiting, setWaiting] = useState(false);
@@ -37,6 +44,7 @@ export function PublikGate({
   const [savingKey, setSavingKey] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [inAppBrowser, setInAppBrowser] = useState<string | null>(null);
 
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollStopAtRef = useRef<number>(0);
@@ -45,6 +53,7 @@ export function PublikGate({
   useDialogA11y(true, dialogRef, onDismiss);
 
   useEffect(() => {
+    setInAppBrowser(inAppBrowserName(navigator.userAgent));
     return () => {
       if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
     };
@@ -55,7 +64,10 @@ export function PublikGate({
   useEffect(() => {
     if (status.state !== "initializing") return;
     const timer = setTimeout(() => {
-      fetch("/api/publik/status", { cache: "no-store" })
+      fetch("/api/publik/status", {
+        cache: "no-store",
+        credentials: "same-origin",
+      })
         .then((r) => (r.ok ? r.json() : null))
         .then((next: PublikGateStatus | null) => {
           if (next) onStatusChange(next);
@@ -67,7 +79,10 @@ export function PublikGate({
 
   const pollStatusOnce = async (): Promise<boolean> => {
     try {
-      const res = await fetch("/api/publik/status", { cache: "no-store" });
+      const res = await fetch("/api/publik/status", {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
       if (!res.ok) return false;
       const next = (await res.json()) as PublikGateStatus;
       onStatusChange(next);
@@ -102,22 +117,68 @@ export function PublikGate({
     pollTimerRef.current = setTimeout(tick, POLL_INTERVAL_MS);
   };
 
-  const handleSignInClick = () => {
-    if (!status.claimUrl) return;
-    const target = new URL(status.claimUrl);
-    if (typeof window !== "undefined") {
-      target.searchParams.set("return_to", window.location.href);
-      window.open(target.toString(), "_blank", "noopener,noreferrer");
-    }
-    startPolling();
-  };
+  // Coming back from Publik (same-tab return, or a desktop popup) must
+  // re-read the cookie. iOS freezes timers while this tab is in the background.
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "hidden") return;
+      void pollStatusOnce();
+    };
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("pageshow", refresh);
+    return () => {
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("pageshow", refresh);
+    };
+    // pollStatusOnce closes over the latest status callback.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onStatusChange]);
 
   const handleRetry = async () => {
     setRetrying(true);
-    setNote(null);
-    await pollStatusOnce();
+    setNote("Checking Publik configuration...");
+    const started = Date.now();
+    let outcome = "Checked the server.";
+    try {
+      const res = await fetch("/api/publik/status", {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      if (!res.ok) {
+        outcome = `OpenSpy could not re-check configuration (HTTP ${res.status}).`;
+      } else {
+        const next = (await res.json()) as PublikGateStatus;
+        onStatusChange(next);
+        if (next.authenticated) {
+          outcome = "Publik is connected.";
+        } else if (next.state === "sign_in" && next.claimUrl) {
+          outcome = "Sign in with Publik is available.";
+        } else if (next.state === "needs_setup") {
+          outcome = next.message
+            ? `Still not configured. ${next.message}`
+            : "Still not configured. This server has no Publik app token.";
+        } else if (next.state === "unreachable") {
+          outcome =
+            next.message || "publik is not reachable. Check your connection.";
+        } else if (next.state === "initializing") {
+          outcome = "Still preparing the Publik session. Try again in a moment.";
+        } else {
+          outcome = "Checked the server. Sign-in is not available yet.";
+        }
+      }
+    } catch {
+      outcome =
+        "Could not reach this OpenSpy server. Check your connection and try again.";
+    }
+    const remaining = 700 - (Date.now() - started);
+    if (remaining > 0) {
+      await new Promise((resolve) => setTimeout(resolve, remaining));
+    }
+    setNote(outcome);
     setRetrying(false);
   };
+
+  const continueWithoutAccount = onContinueWithoutAccount ?? onDismiss;
 
   const handleSaveOwnKey = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -215,7 +276,9 @@ export function PublikGate({
 
         <div className="rounded-xl border border-slate-800 bg-[#070a10]/80 p-4 mb-5">
           <h2 className="text-sm font-medium text-slate-100 mb-1.5">
-            Optional: unlock AI visual recon
+            {status.state === "needs_setup"
+              ? "AI visual recon is not available"
+              : "Sign in with Publik"}
           </h2>
           {status.state === "initializing" ? (
             <p className="text-xs text-slate-300 leading-relaxed">
@@ -228,20 +291,31 @@ export function PublikGate({
                 "publik is not reachable. Check your connection."}
             </p>
           ) : status.state === "needs_setup" ? (
-            <p className="text-xs text-slate-300 leading-relaxed">
-              AI recon is not configured on this instance yet. EXIF GPS and
-              on-device sign reading still work with no account. Add your own
-              Publik or OpenAI-compatible API key below to enable AI.
-            </p>
+            <div className="space-y-2">
+              <p className="text-xs text-slate-300 leading-relaxed">
+                This server cannot offer Sign in with Publik, so AI recon will
+                not run. EXIF GPS and on-device sign reading still work with
+                no account. You can also add your own API key below.
+              </p>
+              {status.message && (
+                <p className="text-[11px] font-mono leading-relaxed text-amber-200/90">
+                  {status.message}
+                </p>
+              )}
+            </div>
           ) : (
             <p className="text-xs text-slate-300 leading-relaxed">
               EXIF GPS and on-device sign reading work with no account. Sign in
-              with publik to add AI visual clue analysis — free with your
+              with Publik to add AI visual clue analysis — free with your
               Publik account.
             </p>
           )}
           {note && (
-            <p className="mt-2.5 text-[11px] font-mono text-cyan-300">
+            <p
+              role="status"
+              aria-live="polite"
+              className="mt-2.5 text-[11px] font-mono text-cyan-300"
+            >
               {note}
             </p>
           )}
@@ -259,17 +333,53 @@ export function PublikGate({
             </button>
           )}
 
+          {inAppBrowser && (
+            <p className="rounded-lg border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-100">
+              Sign-in does not work in the {inAppBrowser} browser. Open this
+              page in Safari, then use Sign in with Publik.
+            </p>
+          )}
+
           {status.state === "sign_in" && status.claimUrl && (
-            <button
-              type="button"
-              onClick={handleSignInClick}
+            <a
+              href={status.claimUrl}
+              onClick={(e) => {
+                if (!status.claimUrl) return;
+                const url = claimUrlWithReturn(
+                  status.claimUrl,
+                  window.location.href
+                );
+                const target = signInTarget({
+                  userAgent: navigator.userAgent,
+                  maxTouchPoints: navigator.maxTouchPoints,
+                  platform: navigator.platform,
+                });
+                // Phones follow the link itself. preventDefault + window.open
+                // is what iOS Safari blocks, and it also freezes the poll.
+                if (target === "same-tab") {
+                  e.currentTarget.href = url;
+                  return;
+                }
+                e.preventDefault();
+                const popup = window.open(url, "_blank");
+                if (!popup) {
+                  window.location.assign(url);
+                  return;
+                }
+                try {
+                  popup.opener = null;
+                } catch {
+                  // The opened page can refuse this. The poll still works.
+                }
+                startPolling();
+              }}
               className="flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-400 px-4 py-2.5 text-sm font-semibold text-[#05070b] transition hover:bg-cyan-300 cursor-pointer"
             >
               <span>
-                {waiting ? "Waiting for Publik Sign-In..." : "Sign in with publik"}
+                {waiting ? "Waiting for Publik sign-in..." : "Sign in with Publik"}
               </span>
               <ExternalLink className="h-4 w-4" />
-            </button>
+            </a>
           )}
 
           {(status.state === "unreachable" ||
@@ -279,6 +389,7 @@ export function PublikGate({
               type="button"
               onClick={handleRetry}
               disabled={retrying}
+              aria-busy={retrying}
               className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-800/70 px-4 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-800 cursor-pointer disabled:opacity-50"
             >
               <RefreshCw
@@ -299,10 +410,10 @@ export function PublikGate({
             </span>
           </button>
 
-          {onDismiss && (
+          {continueWithoutAccount && (
             <button
               type="button"
-              onClick={onDismiss}
+              onClick={continueWithoutAccount}
               className="mt-1 w-full rounded-lg px-4 py-2 text-xs text-slate-400 transition hover:text-slate-200 cursor-pointer"
             >
               Continue without an account
