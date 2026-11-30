@@ -516,3 +516,44 @@ test("runPass1Vision retries once with strict JSON reminder when first response 
     globalThis.fetch = originalFetch;
   }
 });
+
+test("runPass1Vision falls back to publik-fast when publik-balanced returns an empty response", async () => {
+  const originalFetch = globalThis.fetch;
+  const modelsCalled: string[] = [];
+  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? "{}")) as { model: string };
+    modelsCalled.push(body.model);
+    const content =
+      modelsCalled.length === 1
+        ? ""
+        : JSON.stringify({
+            is_private_interior: false,
+            scene_summary: "The Intrepid bar streetscape.",
+            specificity_assessment: "landmark_or_signage",
+            clues: [],
+            search_queries: ["The Intrepid"],
+            osm_queries: ["The Intrepid"],
+            initial_candidates: [],
+          });
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content } }] }),
+      { status: 200, headers: { "content-type": "application/json" } }
+    );
+  }) as typeof fetch;
+
+  try {
+    const res = await runPass1Vision({
+      baseURL: "https://publikhq.com/api/v1",
+      apiKey: "pk_test",
+      model: MODELS.balanced,
+      imageBase64: "AAAA",
+      mimeType: "image/jpeg",
+    });
+    assert.deepEqual(modelsCalled, [MODELS.balanced, MODELS.fast]);
+    assert.equal(res.fallbackUsed, true);
+    assert.equal(res.modelUsed, MODELS.fast);
+    assert.equal(res.extraction.scene_summary, "The Intrepid bar streetscape.");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

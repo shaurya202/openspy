@@ -96,6 +96,13 @@ export class ModelRefusalOrUnavailableError extends Error {
   }
 }
 
+class EmptyModelResponseError extends Error {
+  constructor() {
+    super("Empty model response.");
+    this.name = "EmptyModelResponseError";
+  }
+}
+
 function isSafetyRefusal(text: string): boolean {
   const lower = text.toLowerCase();
   const refusalPatterns = [
@@ -202,8 +209,12 @@ async function callChatCompletion(params: {
 
   const body = (await res.json().catch(() => ({}))) as {
     choices?: Array<{
+      text?: string;
       message?: {
-        content?: string | Array<{ type?: string; text?: string }>;
+        content?: string | Array<{ type?: string; text?: string }> | null;
+        refusal?: string | null;
+        reasoning_content?: string | null;
+        reasoning?: string | null;
       };
     }>;
     error?: { type?: string; message?: string; top_up_url?: string };
@@ -235,15 +246,32 @@ async function callChatCompletion(params: {
     throw new Error(baseMsg);
   }
 
-  const rawContent = body.choices?.[0]?.message?.content;
-  const content = Array.isArray(rawContent)
+  const message = body.choices?.[0]?.message;
+  if (message?.refusal && typeof message.refusal === "string") {
+    throw new ModelRefusalOrUnavailableError(message.refusal);
+  }
+
+  const rawContent = message?.content;
+  let content = Array.isArray(rawContent)
     ? rawContent
         .map((part) => (typeof part?.text === "string" ? part.text : ""))
         .join("")
         .trim()
-    : rawContent;
-  if (!content || typeof content !== "string") {
-    throw new Error("Empty model response.");
+    : typeof rawContent === "string"
+      ? rawContent.trim()
+      : "";
+
+  if (!content && typeof body.choices?.[0]?.text === "string") {
+    content = body.choices[0].text.trim();
+  }
+  if (!content) {
+    const reasoning = message?.reasoning_content ?? message?.reasoning;
+    if (typeof reasoning === "string" && reasoning.includes("{")) {
+      content = reasoning.trim();
+    }
+  }
+  if (!content) {
+    throw new EmptyModelResponseError();
   }
 
   return content;
@@ -334,7 +362,7 @@ export async function runPass1Vision(params: {
       model: params.model,
       messages,
       temperature: 0.15,
-      maxTokens: 2600,
+      maxTokens: 4096,
     });
 
     if (isSafetyRefusal(raw) && params.model === MODELS.smart) {
@@ -344,19 +372,25 @@ export async function runPass1Vision(params: {
     }
   } catch (err) {
     if (err instanceof PaymentRequiredError) throw err;
-    if (
-      err instanceof ModelRefusalOrUnavailableError &&
-      params.model !== MODELS.balanced
-    ) {
-      modelUsed = MODELS.balanced;
-      fallbackUsed = true;
+    const canFallback =
+      err instanceof ModelRefusalOrUnavailableError ||
+      err instanceof EmptyModelResponseError;
+    if (canFallback) {
+      const nextModel =
+        params.model !== MODELS.balanced
+          ? MODELS.balanced
+          : isPublikUrl(params.baseURL)
+            ? MODELS.fast
+            : params.model;
+      modelUsed = nextModel;
+      fallbackUsed = nextModel !== params.model;
       raw = await callChatCompletion({
         baseURL: params.baseURL,
         apiKey: params.apiKey,
-        model: MODELS.balanced,
+        model: nextModel,
         messages,
         temperature: 0.15,
-        maxTokens: 2600,
+        maxTokens: 4096,
       });
     } else {
       throw err;
