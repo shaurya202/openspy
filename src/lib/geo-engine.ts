@@ -112,18 +112,69 @@ function isSafetyRefusal(text: string): boolean {
   return refusalPatterns.some((p) => lower.includes(p));
 }
 
-function extractJsonObject<T>(raw: string): T {
-  const trimmed = raw.trim();
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = fenced ? fenced[1]!.trim() : trimmed;
+function tryParseJsonCandidate<T>(text: string): T | null {
+  const cleaned = text.replace(/,\s*([}\]])/g, "$1").trim();
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    return null;
+  }
+}
 
-  const firstBrace = candidate.indexOf("{");
-  const lastBrace = candidate.lastIndexOf("}");
-  if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
-    throw new Error("Model did not return valid JSON structure.");
+export function extractJsonObject<T>(raw: string): T {
+  const trimmed = raw.trim();
+  const candidates: string[] = [];
+
+  for (const match of trimmed.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)) {
+    if (match[1]?.trim()) candidates.push(match[1].trim());
+  }
+  candidates.push(trimmed);
+
+  for (const candidate of candidates) {
+    const direct = tryParseJsonCandidate<T>(candidate);
+    if (direct && typeof direct === "object" && !Array.isArray(direct)) {
+      return direct;
+    }
+
+    // Scan for balanced top-level {...} blocks while respecting string literals.
+    let depth = 0;
+    let start = -1;
+    let inString = false;
+    let escaped = false;
+
+    for (let i = 0; i < candidate.length; i += 1) {
+      const ch = candidate[i]!;
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === "\\") {
+          escaped = true;
+        } else if (ch === '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+        continue;
+      }
+      if (ch === "{") {
+        if (depth === 0) start = i;
+        depth += 1;
+      } else if (ch === "}" && depth > 0) {
+        depth -= 1;
+        if (depth === 0 && start !== -1) {
+          const parsed = tryParseJsonCandidate<T>(candidate.slice(start, i + 1));
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            return parsed;
+          }
+          start = -1;
+        }
+      }
+    }
   }
 
-  return JSON.parse(candidate.slice(firstBrace, lastBrace + 1)) as T;
+  throw new Error("Model did not return valid JSON structure.");
 }
 
 async function callChatCompletion(params: {
@@ -150,7 +201,11 @@ async function callChatCompletion(params: {
   });
 
   const body = (await res.json().catch(() => ({}))) as {
-    choices?: Array<{ message?: { content?: string } }>;
+    choices?: Array<{
+      message?: {
+        content?: string | Array<{ type?: string; text?: string }>;
+      };
+    }>;
     error?: { type?: string; message?: string; top_up_url?: string };
   };
 
@@ -180,7 +235,13 @@ async function callChatCompletion(params: {
     throw new Error(baseMsg);
   }
 
-  const content = body.choices?.[0]?.message?.content;
+  const rawContent = body.choices?.[0]?.message?.content;
+  const content = Array.isArray(rawContent)
+    ? rawContent
+        .map((part) => (typeof part?.text === "string" ? part.text : ""))
+        .join("")
+        .trim()
+    : rawContent;
   if (!content || typeof content !== "string") {
     throw new Error("Empty model response.");
   }
@@ -273,7 +334,7 @@ export async function runPass1Vision(params: {
       model: params.model,
       messages,
       temperature: 0.15,
-      maxTokens: 1800,
+      maxTokens: 2600,
     });
 
     if (isSafetyRefusal(raw) && params.model === MODELS.smart) {
@@ -295,7 +356,7 @@ export async function runPass1Vision(params: {
         model: MODELS.balanced,
         messages,
         temperature: 0.15,
-        maxTokens: 1800,
+        maxTokens: 2600,
       });
     } else {
       throw err;
@@ -306,20 +367,30 @@ export async function runPass1Vision(params: {
   try {
     extraction = extractJsonObject<Pass1Extraction>(raw);
   } catch {
-    // If model responded with refusal prose instead of JSON on smart, retry with balanced
     if (modelUsed === MODELS.smart) {
       modelUsed = MODELS.balanced;
       fallbackUsed = true;
+    }
+    try {
       const retryRaw = await callChatCompletion({
         baseURL: params.baseURL,
         apiKey: params.apiKey,
-        model: MODELS.balanced,
-        messages,
-        temperature: 0.15,
-        maxTokens: 1800,
+        model: modelUsed,
+        messages: [
+          ...messages,
+          { role: "assistant", content: raw.slice(0, 400) },
+          {
+            role: "user",
+            content:
+              "Return ONLY a single valid JSON object matching the schema, with no prose or markdown.",
+          },
+        ],
+        temperature: 0,
+        maxTokens: 2600,
       });
       extraction = extractJsonObject<Pass1Extraction>(retryRaw);
-    } else {
+    } catch (retryErr) {
+      if (retryErr instanceof PaymentRequiredError) throw retryErr;
       throw new Error(
         "Visual analysis returned an unexpected format. Please try another frame."
       );

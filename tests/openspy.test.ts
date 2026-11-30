@@ -41,9 +41,8 @@ const { isValidCoord, createGeodesicCircleGeoJSON } = await import(
   "../src/lib/geo-utils"
 );
 
-const { runPass2Grounding, runPass3Synthesis } = await import(
-  "../src/lib/geo-engine"
-);
+const { extractJsonObject, runPass1Vision, runPass2Grounding, runPass3Synthesis } =
+  await import("../src/lib/geo-engine");
 
 const { buildDeterministicResult, rankSignLines, signMatchScore } = await import(
   "../src/lib/deterministic-engine"
@@ -464,6 +463,55 @@ test("runPass3Synthesis downgrades a verified pin when OSM only returned a count
 
     assert.equal(result.confidence_tier, "neighborhood_radius");
     assert.ok(result.radius_meters >= 2000);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("extractJsonObject handles trailing commas and extra braces in prose", () => {
+  const parsed = extractJsonObject<{ scene_summary: string; clues: unknown[] }>(
+    'Thinking {note}: here is the result:\n```json\n{"scene_summary": "Alpine lake", "clues": [],}\n```\nDone {ok}.'
+  );
+  assert.equal(parsed.scene_summary, "Alpine lake");
+  assert.deepEqual(parsed.clues, []);
+});
+
+test("runPass1Vision retries once with strict JSON reminder when first response is non-JSON", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls += 1;
+    const content =
+      calls === 1
+        ? "This looks like an alpine lake in Bavaria."
+        : JSON.stringify({
+            is_private_interior: false,
+            scene_summary: "Alpine lake with snow-capped peaks.",
+            specificity_assessment: "regional_features_only",
+            clues: [],
+            search_queries: [],
+            osm_queries: [],
+            initial_candidates: [],
+          });
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content } }] }),
+      { status: 200, headers: { "content-type": "application/json" } }
+    );
+  }) as typeof fetch;
+
+  try {
+    const res = await runPass1Vision({
+      baseURL: "https://publikhq.com/api/v1",
+      apiKey: "pk_test",
+      model: MODELS.balanced,
+      imageBase64: "AAAA",
+      mimeType: "image/jpeg",
+    });
+    assert.equal(calls, 2);
+    assert.equal(
+      res.extraction.scene_summary,
+      "Alpine lake with snow-capped peaks."
+    );
   } finally {
     globalThis.fetch = originalFetch;
   }
