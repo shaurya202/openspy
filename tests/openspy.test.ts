@@ -45,9 +45,11 @@ const { runPass2Grounding, runPass3Synthesis } = await import(
   "../src/lib/geo-engine"
 );
 
-const { buildDeterministicResult, rankSignLines } = await import(
+const { buildDeterministicResult, rankSignLines, signMatchScore } = await import(
   "../src/lib/deterministic-engine"
 );
+
+const { extractConfidentText } = await import("../src/lib/ocr");
 
 type Pass1Extraction = import("../src/lib/geo-engine").Pass1Extraction;
 
@@ -290,12 +292,71 @@ test("runPass2Grounding queries Nominatim serially and falls back to Photon when
   }
 });
 
-test("rankSignLines keeps distinctive place names and drops generic signage", () => {
-  const lines = rankSignLines("OPEN\nPHARMACY\nACROPOLIS MUSEUM\nWELCOME");
+test("rankSignLines keeps distinctive place names and drops generic signage and OCR noise", () => {
+  const lines = rankSignLines(
+    "OPEN\nPHARMACY\nACROPOLIS MUSEUM\nWELCOME\nuy % SI\n= SFT BT aa EN ="
+  );
   assert.deepEqual(lines, ["ACROPOLIS MUSEUM"]);
 });
 
-test("buildDeterministicResult refuses weak matches and never pins a single-word sign", () => {
+test("extractConfidentText drops low-confidence landscape noise and keeps real signage", () => {
+  const noiseOnly = extractConfidentText({
+    confidence: 20,
+    text: "i eat SARE 3\nuy % SI",
+    blocks: [
+      {
+        paragraphs: [
+          {
+            lines: [
+              {
+                text: "i eat SARE 3\n",
+                confidence: 25,
+                words: [
+                  { text: "i", confidence: 71 },
+                  { text: "eat", confidence: 18 },
+                  { text: "SARE", confidence: 22 },
+                  { text: "3", confidence: 14 },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ] as never,
+  });
+  assert.equal(noiseOnly, null);
+
+  const mixed = extractConfidentText({
+    confidence: 52,
+    text: "TG SR ao\nACROPOLIS MUSEUM",
+    blocks: [
+      {
+        paragraphs: [
+          {
+            lines: [
+              {
+                text: "TG SR ao\n",
+                confidence: 14,
+                words: [{ text: "TG", confidence: 8 }],
+              },
+              {
+                text: "ACROPOLIS MUSEUM\n",
+                confidence: 84,
+                words: [
+                  { text: "ACROPOLIS", confidence: 86 },
+                  { text: "MUSEUM", confidence: 82 },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ] as never,
+  });
+  assert.equal(mixed, "ACROPOLIS MUSEUM");
+});
+
+test("buildDeterministicResult refuses weak or partial matches and never pins a single-word sign", () => {
   const place = {
     display_name: "Acropolis, Athens, Greece",
     lat: 37.9715,
@@ -325,10 +386,22 @@ test("buildDeterministicResult refuses weak matches and never pins a single-word
   assert.equal(multi?.confidence_tier, "verified_pin");
 
   const weak = buildDeterministicResult({
-    matches: [{ line: "ACROPOLIS", place, score: 0.4 }],
+    matches: [{ line: "ACROPOLIS", place, score: 0.5 }],
     mode: "quick",
   });
   assert.equal(weak, null);
+
+  const falseEat = {
+    display_name:
+      "Eat That Frog C.I.C, Union Street, Torquay, England, United Kingdom",
+    lat: 50.464,
+    lng: -3.526,
+    type: "social_facility",
+    className: "amenity",
+    city: "Torquay",
+    country: "United Kingdom",
+  };
+  assert.equal(signMatchScore("i eat SARE 3", falseEat), 0);
 });
 
 test("runPass3Synthesis downgrades a verified pin when OSM only returned a country centroid", async () => {

@@ -127,6 +127,74 @@ const GENERIC_SIGN_WORDS = new Set([
   "taverna",
   "trattoria",
   "bistro",
+  "the",
+  "and",
+  "for",
+  "are",
+  "but",
+  "not",
+  "you",
+  "all",
+  "can",
+  "was",
+  "one",
+  "our",
+  "out",
+  "day",
+  "get",
+  "has",
+  "her",
+  "him",
+  "his",
+  "how",
+  "man",
+  "its",
+  "let",
+  "put",
+  "say",
+  "she",
+  "too",
+  "use",
+  "see",
+  "way",
+  "who",
+  "did",
+  "now",
+  "eat",
+  "from",
+  "with",
+  "this",
+  "that",
+  "have",
+  "will",
+  "your",
+  "they",
+  "been",
+  "some",
+  "what",
+  "when",
+  "make",
+  "like",
+  "time",
+  "just",
+  "know",
+  "take",
+  "into",
+  "good",
+  "them",
+  "than",
+  "look",
+  "only",
+  "come",
+  "over",
+  "also",
+  "back",
+  "work",
+  "well",
+  "even",
+  "want",
+  "give",
+  "most",
 ]);
 
 function tokenize(value: string): string[] {
@@ -158,9 +226,10 @@ export function rankSignLines(raw: string): string[] {
       .trim();
 
     if (line.length < 3 || line.length > 60) continue;
+    if (/[=%~^\\|<>]/.test(line)) continue;
 
     const letters = line.match(/\p{L}/gu) ?? [];
-    if (letters.length < 3 || letters.length / line.length < 0.4) continue;
+    if (letters.length < 3 || letters.length / line.length < 0.45) continue;
     if (new Set(letters.map((c) => c.toLowerCase())).size < 3) continue;
 
     const key = line.toLowerCase();
@@ -170,6 +239,7 @@ export function rankSignLines(raw: string): string[] {
     const words = tokenize(line);
     const distinctive = distinctiveTokens(line);
     if (distinctive.length === 0) continue;
+    if (distinctive.length === 1 && distinctive[0]!.length < 4) continue;
 
     let score = Math.min(3, distinctive.length) * 2;
     if (/\d/.test(line)) score += 2;
@@ -286,7 +356,7 @@ export function buildDeterministicResult(params: {
   );
 
   const best = ranked[0];
-  if (!best || best.score < 0.5) return null;
+  if (!best || best.score < 0.65) return null;
 
   const bestKind = classifyOsmPlace(best.place);
   const wordCount = tokenize(best.line).length;
