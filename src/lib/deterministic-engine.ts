@@ -5,7 +5,7 @@ import type {
   ScanMode,
   VisualClue,
 } from "@/types/openspy";
-import { isValidCoord } from "@/lib/geo-utils";
+import { haversineMeters, isValidCoord } from "@/lib/geo-utils";
 
 /**
  * Deterministic geolocation helpers: on-device OCR text is ranked, matched
@@ -29,6 +29,14 @@ export interface SignMatch {
   line: string;
   place: PlaceLike;
   score: number;
+  /** Distance printed on the sign, when the line is a "Place 12 km" marker. */
+  distanceMeters?: number | null;
+}
+
+export interface SignQuery {
+  query: string;
+  original: string;
+  distanceMeters: number | null;
 }
 
 export type PlaceKind = "poi" | "locality" | "region";
@@ -204,6 +212,43 @@ function tokenize(value: string): string[] {
     .filter((token) => token.length >= 3);
 }
 
+const PLACE_FILLER = new Set([
+  ...GENERIC_SIGN_WORDS,
+  "lake",
+  "lakes",
+  "river",
+  "mountain",
+  "mount",
+  "peak",
+  "park",
+  "lookout",
+  "viewpoint",
+  "bay",
+  "beach",
+  "island",
+  "falls",
+  "creek",
+  "road",
+  "street",
+  "highway",
+  "national",
+  "provincial",
+  "trail",
+  "valley",
+  "point",
+  "hill",
+  "hills",
+  "range",
+  "pass",
+  "glacier",
+  "forest",
+  "km",
+  "kms",
+  "mi",
+  "mile",
+  "miles",
+]);
+
 function distinctiveTokens(value: string): string[] {
   return tokenize(value).filter(
     (token) => !GENERIC_SIGN_WORDS.has(token) && !/^\d+$/.test(token)
@@ -211,21 +256,47 @@ function distinctiveTokens(value: string): string[] {
 }
 
 /**
- * Picks the sign lines most likely to name a real place: distinctive words,
- * street numbers, diacritics and uppercase storefront text rank higher.
- * Generic single nouns ("PHARMACY", "OPEN") are dropped.
+ * "Banff 12 km" and the OCR truncation "Lake Louise 58 k" both name a place.
+ * The number is how far away the place is, not part of its name.
  */
-export function rankSignLines(raw: string): string[] {
+export function parseSignLine(rawLine: string): SignQuery | null {
+  const original = rawLine.replace(/\s+/g, " ").trim();
+  if (!original) return null;
+
+  let distanceMeters: number | null = null;
+  const stripped = original.replace(
+    /\b(\d+(?:[.,]\d+)?)\s*(kilometers?|kms|km|miles?|mi|meters?|m|k)\b/gi,
+    (full, num: string, unit: string) => {
+      const value = Number(num.replace(",", "."));
+      const u = unit.toLowerCase();
+      let meters = value * 1000;
+      if (u === "m" || u.startsWith("meter")) meters = value;
+      if (u === "mi" || u.startsWith("mile")) meters = value * 1609.344;
+      if (Number.isFinite(meters) && meters > 0 && meters < 2_000_000) {
+        distanceMeters =
+          distanceMeters === null ? meters : Math.min(distanceMeters, meters);
+      }
+      return " ";
+    }
+  );
+
+  const query = stripped
+    .replace(/\s+/g, " ")
+    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")
+    .trim();
+  if (query.length < 3) return null;
+  return { query, original, distanceMeters };
+}
+
+export function extractSignQueries(raw: string): SignQuery[] {
   const seen = new Set<string>();
-  const scored: Array<{ line: string; score: number }> = [];
+  const scored: Array<{ query: SignQuery; score: number }> = [];
 
   for (const rawLine of raw.split(/\r?\n/)) {
-    const line = rawLine
-      .replace(/\s+/g, " ")
-      .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")
-      .trim();
-
-    if (line.length < 3 || line.length > 60) continue;
+    const parsed = parseSignLine(rawLine);
+    if (!parsed) continue;
+    const line = parsed.query;
+    if (line.length > 60) continue;
     if (/[=%~^\\|<>]/.test(line)) continue;
 
     const letters = line.match(/\p{L}/gu) ?? [];
@@ -242,19 +313,26 @@ export function rankSignLines(raw: string): string[] {
     if (distinctive.length === 1 && distinctive[0]!.length < 4) continue;
 
     let score = Math.min(3, distinctive.length) * 2;
-    if (/\d/.test(line)) score += 2;
     if (/[^\x00-\x7F]/.test(line)) score += 1;
     if (/[A-Z]{2,}/.test(line)) score += 1;
-    if (words.length === 1) score -= 2;
+    if (words.length === 1) score -= 1;
     score += Math.min(2, Math.floor(line.length / 12));
-
-    scored.push({ line, score });
+    scored.push({ query: parsed, score });
   }
 
   return scored
     .sort((a, b) => b.score - a.score)
     .slice(0, MAX_SIGN_LINES)
-    .map((entry) => entry.line);
+    .map((entry) => entry.query);
+}
+
+/**
+ * Picks the sign lines most likely to name a real place: distinctive words,
+ * street numbers, diacritics and uppercase storefront text rank higher.
+ * Generic single nouns ("PHARMACY", "OPEN") are dropped.
+ */
+export function rankSignLines(raw: string): string[] {
+  return extractSignQueries(raw).map((entry) => entry.query);
 }
 
 export function classifyOsmPlace(place: PlaceLike): PlaceKind {
@@ -280,33 +358,56 @@ export function classifyOsmPlace(place: PlaceLike): PlaceKind {
  * Fraction of the distinctive sign words that also appear in the OSM place
  * name/address. Fuzzy for words of 5+ characters to survive transliteration.
  */
+function editDistance(a: string, b: string): number {
+  const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  const curr = new Array<number>(b.length + 1);
+  for (let i = 1; i <= a.length; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(curr[j - 1]! + 1, prev[j]! + 1, prev[j - 1]! + cost);
+    }
+    for (let j = 0; j < prev.length; j++) prev[j] = curr[j]!;
+  }
+  return prev[b.length]!;
+}
+
+function tokensClose(queryToken: string, nameToken: string): boolean {
+  if (queryToken === nameToken) return true;
+  if (queryToken.length < 5 || nameToken.length < 5) return false;
+  if (Math.abs(queryToken.length - nameToken.length) > 1) return false;
+  return editDistance(queryToken, nameToken) <= 1;
+}
+
+function primaryName(place: PlaceLike): string {
+  return place.display_name.split(",")[0]?.trim() || place.display_name;
+}
+
+/**
+ * Scores a sign against the place's own name, not its whole address.
+ * An extra proper noun ("Marie" in "Marie Louise Lake") is a different place.
+ */
 export function signMatchScore(line: string, place: PlaceLike): number {
-  const query = distinctiveTokens(line);
+  const normalized = parseSignLine(line)?.query ?? line;
+  const query = distinctiveTokens(normalized);
   if (query.length === 0) return 0;
 
-  const haystack = tokenize(
-    [place.display_name, place.city, place.region, place.country]
-      .filter(Boolean)
-      .join(" ")
-  );
+  const nameTokens = tokenize(primaryName(place));
+  if (nameTokens.length === 0) return 0;
 
   let matched = 0;
   for (const token of query) {
-    if (haystack.includes(token)) {
-      matched += 1;
-      continue;
-    }
-    if (
-      token.length >= 5 &&
-      haystack.some(
-        (word) =>
-          word.length >= 5 && (word.includes(token) || token.includes(word))
-      )
-    ) {
-      matched += 1;
-    }
+    if (nameTokens.some((word) => tokensClose(token, word))) matched += 1;
   }
-  return matched / query.length;
+  if (matched === 0) return 0;
+
+  let score = matched / query.length;
+  const extras = nameTokens.filter(
+    (word) =>
+      !PLACE_FILLER.has(word) && !query.some((token) => tokensClose(token, word))
+  );
+  if (extras.length > 0) score *= 0.4;
+  return score;
 }
 
 function radiusFromBoundingBox(
@@ -333,6 +434,60 @@ function kindRank(kind: PlaceKind): number {
  * Builds a LocateResult from OCR-to-OSM matches. Never returns a street-level
  * pin for a single-word sign or a country/state centroid.
  */
+const CLUSTER_METERS = 180_000;
+
+function clusterMatches(matches: SignMatch[]): SignMatch[][] {
+  const unused = [...matches];
+  const clusters: SignMatch[][] = [];
+  while (unused.length > 0) {
+    const seed = unused.shift()!;
+    const cluster = [seed];
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (let i = unused.length - 1; i >= 0; i--) {
+        const cand = unused[i]!;
+        const near = cluster.some(
+          (member) =>
+            haversineMeters(
+              member.place.lat,
+              member.place.lng,
+              cand.place.lat,
+              cand.place.lng
+            ) <= CLUSTER_METERS
+        );
+        if (!near) continue;
+        cluster.push(cand);
+        unused.splice(i, 1);
+        grew = true;
+      }
+    }
+    clusters.push(cluster);
+  }
+  return clusters;
+}
+
+function clusterSpread(cluster: SignMatch[]): number {
+  let spread = 0;
+  for (const a of cluster) {
+    for (const b of cluster) {
+      spread = Math.max(
+        spread,
+        haversineMeters(a.place.lat, a.place.lng, b.place.lat, b.place.lng)
+      );
+    }
+  }
+  return spread;
+}
+
+function placeLabel(place: PlaceLike): string {
+  return place.display_name.split(",")[0]?.trim() || "OpenStreetMap Match";
+}
+
+/**
+ * Builds a LocateResult from OCR-to-OSM matches. A distance sign is an area,
+ * not a street-level pin. Clues that sit in a different region are dropped.
+ */
 export function buildDeterministicResult(params: {
   matches: SignMatch[];
   mode: ScanMode;
@@ -341,8 +496,8 @@ export function buildDeterministicResult(params: {
 
   for (const match of params.matches) {
     if (!isValidCoord(match.place.lat, match.place.lng)) continue;
-    if (match.score <= 0) continue;
-    const key = `${match.place.lat.toFixed(4)}|${match.place.lng.toFixed(4)}`;
+    if (match.score < 0.72) continue;
+    const key = `${match.place.lat.toFixed(3)}|${match.place.lng.toFixed(3)}|${match.line.toLowerCase()}`;
     const previous = deduped.get(key);
     if (!previous || match.score > previous.score) {
       deduped.set(key, match);
@@ -354,39 +509,79 @@ export function buildDeterministicResult(params: {
       b.score - a.score ||
       kindRank(classifyOsmPlace(b.place)) - kindRank(classifyOsmPlace(a.place))
   );
+  if (ranked.length === 0) return null;
 
-  const best = ranked[0];
-  if (!best || best.score < 0.65) return null;
+  const clusters = clusterMatches(ranked).sort((a, b) => {
+    if (b.length !== a.length) return b.length - a.length;
+    const score = (group: SignMatch[]) =>
+      Math.max(...group.map((match) => match.score));
+    return score(b) - score(a);
+  });
+  const cluster = clusters[0];
+  if (!cluster || cluster.length === 0) return null;
 
-  const bestKind = classifyOsmPlace(best.place);
-  const wordCount = tokenize(best.line).length;
-  const hasNumber = /\d/.test(best.line);
+  const withDistance = cluster.filter(
+    (match) => (match.distanceMeters ?? 0) >= 500
+  );
+  const center =
+    withDistance.sort(
+      (a, b) => (a.distanceMeters ?? Infinity) - (b.distanceMeters ?? Infinity)
+    )[0] ??
+    [...cluster].sort((a, b) => b.score - a.score)[0];
+  if (!center) return null;
+
+  const spread = clusterSpread(cluster);
+  const bestKind = classifyOsmPlace(center.place);
+  const wordCount = tokenize(center.line).length;
+  const minDistance = withDistance.reduce<number | null>((min, match) => {
+    const meters = match.distanceMeters ?? null;
+    if (meters === null) return min;
+    return min === null ? meters : Math.min(min, meters);
+  }, null);
+  const namesAgree =
+    center.score >= 0.92 &&
+    wordCount >= 2 &&
+    bestKind === "poi" &&
+    minDistance === null &&
+    spread < 2_500;
 
   let tier: ConfidenceTier;
-  if (bestKind === "poi" && best.score >= 0.6 && (wordCount >= 2 || hasNumber)) {
+  if (namesAgree) {
     tier = "verified_pin";
-  } else if (bestKind === "poi" || bestKind === "locality") {
-    tier = "neighborhood_radius";
-  } else {
+  } else if (bestKind === "region" && cluster.length === 1) {
     tier = "regional_candidates";
+  } else {
+    tier = "neighborhood_radius";
   }
 
-  const firstSegment = best.place.display_name.split(",")[0]?.trim();
-  const spotName = firstSegment || "OpenStreetMap Match";
-  const city =
-    best.place.city ||
-    (bestKind === "locality" ? firstSegment ?? "" : "");
+  const labels = [
+    ...new Set(
+      [...cluster]
+        .sort((a, b) => b.score - a.score)
+        .map((match) => placeLabel(match.place))
+        .filter(Boolean)
+    ),
+  ];
+  const spotName =
+    labels.length > 1 ? labels.slice(0, 2).join(" · ") : labels[0] || placeLabel(center.place);
 
-  const radiusMeters =
+  let radiusMeters =
     tier === "verified_pin"
       ? 60
       : tier === "neighborhood_radius"
-        ? radiusFromBoundingBox(best.place.boundingbox) ?? 5000
-        : 35000;
+        ? radiusFromBoundingBox(center.place.boundingbox) ?? 8_000
+        : 35_000;
+  if (minDistance !== null) {
+    radiusMeters = Math.max(radiusMeters, Math.round(minDistance));
+  }
+  if (spread > 1_000 && tier !== "verified_pin") {
+    radiusMeters = Math.max(radiusMeters, Math.round(spread / 2));
+  }
+  radiusMeters = Math.min(tier === "verified_pin" ? 100 : 40_000, radiusMeters);
 
   let candidates: CandidateLocation[] = [];
   if (tier === "regional_candidates") {
-    const group = ranked.slice(0, 3);
+    const group = cluster.slice(0, 3);
     const total = group.reduce((sum, match) => sum + match.score, 0) || 1;
     let assigned = 0;
     candidates = group.map((match, index) => {
@@ -397,8 +592,7 @@ export function buildDeterministicResult(params: {
       assigned += percent;
       return {
         rank: (index + 1) as 1 | 2 | 3,
-        name:
-          match.place.display_name.split(",")[0]?.trim() || "Candidate region",
+        name: placeLabel(match.place),
         city: match.place.city || "",
         region: match.place.region || "",
         country: match.place.country || "",
@@ -412,13 +606,44 @@ export function buildDeterministicResult(params: {
     });
   }
 
-  const clues: VisualClue[] = ranked.slice(0, 3).map((match) => ({
-    category: "Signage & Script",
-    observation: `On-device OCR read "${match.line}".`,
-    geographic_signal: `OpenStreetMap: ${match.place.display_name}`,
-    confidence:
-      match.score >= 0.8 ? "high" : match.score >= 0.6 ? "medium" : "low",
-  }));
+  const seenClues = new Set<string>();
+  const clueMatches = [...cluster]
+    .sort((a, b) => b.score - a.score)
+    .filter((match) => {
+      const key = placeLabel(match.place).toLowerCase();
+      if (seenClues.has(key)) return false;
+      seenClues.add(key);
+      return true;
+    })
+    .slice(0, 3);
+
+  const clues: VisualClue[] = clueMatches.map((match) => {
+    const distanceNote =
+      (match.distanceMeters ?? 0) >= 500
+        ? ` The sign says this place is about ${Math.round((match.distanceMeters ?? 0) / 1000)} km away.`
+        : "";
+    const confidence =
+      (match.distanceMeters ?? 0) >= 500
+        ? match.score >= 0.8
+          ? "medium"
+          : "low"
+        : match.score >= 0.92
+          ? "high"
+          : match.score >= 0.8
+            ? "medium"
+            : "low";
+    return {
+      category: "Signage & Script",
+      observation: `On-device OCR read "${match.line}".${distanceNote}`,
+      geographic_signal: `OpenStreetMap: ${match.place.display_name}`,
+      confidence,
+    };
+  });
+
+  const distanceSentence =
+    minDistance !== null
+      ? ` The nearest named place is about ${Math.round(minDistance / 1000)} km away, so this is an area rather than a verified pin.`
+      : "";
 
   return {
     id: crypto.randomUUID(),
@@ -428,14 +653,16 @@ export function buildDeterministicResult(params: {
     status: "located",
     confidence_tier: tier,
     spot_name: spotName,
-    city,
-    region: best.place.region || "",
-    country: best.place.country || "",
-    lat: best.place.lat,
-    lng: best.place.lng,
+    city: center.place.city || "",
+    region: center.place.region || "",
+    country: center.place.country || "",
+    lat: center.place.lat,
+    lng: center.place.lng,
     radius_meters: radiusMeters,
-    scene_summary: `On-device sign reading matched ${best.place.display_name} in OpenStreetMap.`,
-    deduction_summary: `Read "${best.line}" from the image on your device and matched it to ${best.place.display_name} in OpenStreetMap. Coordinates come from OSM, not from a language model.`,
+    scene_summary: `On-device sign reading points to ${spotName}.`,
+    deduction_summary: `Read ${cluster
+      .map((match) => `"${match.line}"`)
+      .join(" and ")} on the device and kept the OpenStreetMap places that sit in the same region.${distanceSentence} Coordinates come from OSM, not from a language model.`,
     clues,
     candidates,
     search_sources: [],
