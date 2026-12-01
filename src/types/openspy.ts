@@ -126,6 +126,8 @@ export interface PublikGateStatus {
     | "own_key"
     | "env_key";
   claimUrl: string | null;
+  /** publik's sign-in in a frame over the page (embed.js); set while state is "sign_in". */
+  embedUrl?: string | null;
   hasAppToken: boolean;
   message?: string;
   wallet: PublikWalletSummary;

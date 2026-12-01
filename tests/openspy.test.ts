@@ -43,7 +43,7 @@ const { isValidCoord, createGeodesicCircleGeoJSON } = await import(
   "../src/lib/geo-utils"
 );
 
-const { signInTarget, claimUrlWithReturn, inAppBrowserName } = await import(
+const { signInTarget, claimUrlWithReturn, embedUrlFor, inAppBrowserName } = await import(
   "../src/lib/signin-navigation"
 );
 
@@ -143,6 +143,12 @@ test("phones sign in in the same tab; desktop uses a popup with a same-tab fallb
     ),
     "https://publikhq.com/wallet?code=abc&return_to=https%3A%2F%2Fgeopenspy.vercel.app%2F"
   );
+  assert.equal(
+    embedUrlFor("https://publikhq.com/claim/ABC123"),
+    "https://publikhq.com/embed/claim/ABC123"
+  );
+  assert.equal(embedUrlFor("https://publikhq.com/wallet"), null);
+  assert.equal(embedUrlFor(null), null);
   assert.equal(inAppBrowserName("Instagram 350.0.0"), "Instagram");
   assert.equal(inAppBrowserName("Mozilla/5.0 Safari"), null);
 });

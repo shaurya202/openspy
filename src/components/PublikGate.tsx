@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Script from "next/script";
 import {
   Compass,
-  ExternalLink,
   KeyRound,
+  LogIn,
   Loader2,
   RefreshCw,
   ShieldCheck,
@@ -12,11 +13,16 @@ import {
 } from "lucide-react";
 import type { PublikGateStatus } from "@/types/openspy";
 import { useDialogA11y } from "@/lib/use-dialog-a11y";
-import {
-  claimUrlWithReturn,
-  inAppBrowserName,
-  signInTarget,
-} from "@/lib/signin-navigation";
+import { claimUrlWithReturn, inAppBrowserName } from "@/lib/signin-navigation";
+
+// https://publikhq.com/embed.js: shows publik's sign-in in a frame over this page.
+declare global {
+  interface Window {
+    Publik?: {
+      signIn(options: { embedUrl: string }): Promise<{ signedIn: boolean }>;
+    };
+  }
+}
 
 interface PublikGateProps {
   status: PublikGateStatus;
@@ -25,9 +31,6 @@ interface PublikGateProps {
   onContinueWithoutAccount?: () => void;
   reason?: string | null;
 }
-
-const POLL_INTERVAL_MS = 3_000;
-const POLL_MAX_MS = 10 * 60 * 1000;
 
 export function PublikGate({
   status,
@@ -46,17 +49,12 @@ export function PublikGate({
   const [formError, setFormError] = useState<string | null>(null);
   const [inAppBrowser, setInAppBrowser] = useState<string | null>(null);
 
-  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pollStopAtRef = useRef<number>(0);
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
   useDialogA11y(true, dialogRef, onDismiss);
 
   useEffect(() => {
     setInAppBrowser(inAppBrowserName(navigator.userAgent));
-    return () => {
-      if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
-    };
   }, []);
 
   // Opening the modal can be the first request after a cold start; retry the
@@ -92,32 +90,26 @@ export function PublikGate({
     }
   };
 
-  const startPolling = () => {
-    if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+  // Sign in with Publik in publik's frame over this page: no tab, no window.
+  // When the frame closes, the status route says whether the visitor is in.
+  const signInInPage = async (embedUrl: string, fallbackUrl: string) => {
     setWaiting(true);
-    setNote("Waiting for you to finish signing in on Publik...");
-    pollStopAtRef.current = Date.now() + POLL_MAX_MS;
-
-    const tick = async () => {
-      const done = await pollStatusOnce();
-      if (done) {
-        setWaiting(false);
-        return;
-      }
-      if (Date.now() < pollStopAtRef.current) {
-        pollTimerRef.current = setTimeout(tick, POLL_INTERVAL_MS);
-      } else {
-        setWaiting(false);
-        setNote(
-          "No sign-in detected after 10 minutes. Click Sign in with publik to try again."
-        );
-      }
-    };
-
-    pollTimerRef.current = setTimeout(tick, POLL_INTERVAL_MS);
+    setNote("Finish signing in with Publik...");
+    const result = await window.Publik!.signIn({ embedUrl }).catch(() => null);
+    if (!result) {
+      window.location.assign(fallbackUrl);
+      return;
+    }
+    const done = await pollStatusOnce();
+    setWaiting(false);
+    setNote(
+      done
+        ? null
+        : "You are not signed in yet. Click Sign in with Publik to try again."
+    );
   };
 
-  // Coming back from Publik (same-tab return, or a desktop popup) must
+  // Coming back from Publik (same-tab return) must
   // re-read the cookie. iOS freezes timers while this tab is in the background.
   useEffect(() => {
     const refresh = () => {
@@ -349,38 +341,24 @@ export function PublikGate({
                   status.claimUrl,
                   window.location.href
                 );
-                const target = signInTarget({
-                  userAgent: navigator.userAgent,
-                  maxTouchPoints: navigator.maxTouchPoints,
-                  platform: navigator.platform,
-                });
-                // Phones follow the link itself. preventDefault + window.open
-                // is what iOS Safari blocks, and it also freezes the poll.
-                if (target === "same-tab") {
+                // Without publik's frame, the link opens publik's page in
+                // this tab and comes back through return_to.
+                if (!status.embedUrl || !window.Publik?.signIn) {
                   e.currentTarget.href = url;
                   return;
                 }
                 e.preventDefault();
-                const popup = window.open(url, "_blank");
-                if (!popup) {
-                  window.location.assign(url);
-                  return;
-                }
-                try {
-                  popup.opener = null;
-                } catch {
-                  // The opened page can refuse this. The poll still works.
-                }
-                startPolling();
+                void signInInPage(status.embedUrl, url);
               }}
               className="flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-400 px-4 py-2.5 text-sm font-semibold text-[#05070b] transition hover:bg-cyan-300 cursor-pointer"
             >
               <span>
                 {waiting ? "Waiting for Publik sign-in..." : "Sign in with Publik"}
               </span>
-              <ExternalLink className="h-4 w-4" />
+              <LogIn className="h-4 w-4" />
             </a>
           )}
+          <Script src="https://publikhq.com/embed.js" strategy="afterInteractive" />
 
           {(status.state === "unreachable" ||
             status.state === "needs_setup" ||

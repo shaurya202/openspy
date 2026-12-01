@@ -29,6 +29,23 @@ export function inAppBrowserName(userAgent?: string): string | null {
   return null;
 }
 
+/**
+ * publik's in-page sign-in for a claim URL: /claim/<code> → /embed/claim/<code>.
+ * `Publik.signIn({ embedUrl })` (https://publikhq.com/embed.js) shows it in a
+ * frame over this page, so no tab and no window opens. Not a secret.
+ */
+export function embedUrlFor(claimUrl: string | null | undefined): string | null {
+  if (!claimUrl) return null;
+  try {
+    const target = new URL(claimUrl);
+    if (!target.pathname.startsWith("/claim/")) return null;
+    target.pathname = `/embed${target.pathname}`;
+    return target.toString();
+  } catch {
+    return null;
+  }
+}
+
 export function claimUrlWithReturn(claimUrl: string, returnTo: string): string {
   const target = new URL(claimUrl);
   target.searchParams.set("return_to", returnTo.split("#")[0] || returnTo);

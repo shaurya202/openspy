@@ -6,6 +6,7 @@ import type {
   PublikModelInfo,
   PublikWalletSummary,
 } from "@/types/openspy";
+import { embedUrlFor } from "@/lib/signin-navigation";
 
 export const APP_SLUG = "openspy";
 export const APP_VERSION = "0.1.0";
@@ -381,6 +382,7 @@ export interface WalletReadResult {
   status: number;
   claim_state: "anonymous" | "claimed" | null;
   claim_url: string | null;
+  embed_url: string | null;
   summary: PublikWalletSummary | null;
   errorMessage: string | null;
 }
@@ -422,6 +424,7 @@ export async function readWallet(
         status: res.status,
         claim_state: null,
         claim_url: null,
+        embed_url: null,
         summary: null,
         errorMessage: errObj?.message ?? null,
       };
@@ -465,6 +468,7 @@ export async function readWallet(
       status: res.status,
       claim_state: b.claim_state === "claimed" ? "claimed" : "anonymous",
       claim_url: typeof b.claim_url === "string" ? b.claim_url : null,
+      embed_url: typeof b.embed_url === "string" ? b.embed_url : null,
       summary,
       errorMessage: null,
     };
@@ -473,6 +477,7 @@ export async function readWallet(
       status: 503,
       claim_state: null,
       claim_url: null,
+      embed_url: null,
       summary: null,
       errorMessage:
         err instanceof Error
@@ -770,6 +775,7 @@ export async function ensureSignedIn(
             authenticated: false,
             state: "sign_in",
             claimUrl: reprov.credential.claim_url ?? `${ORIGIN}/wallet`,
+            embedUrl: embedUrlFor(reprov.credential.claim_url),
             hasAppToken: true,
             wallet: emptyWalletSummary("unauthenticated"),
           },
@@ -858,6 +864,7 @@ export async function ensureSignedIn(
         authenticated: false,
         state: "sign_in",
         claimUrl: w.claim_url ?? existingCred.claim_url ?? `${ORIGIN}/wallet`,
+        embedUrl: w.embed_url ?? embedUrlFor(w.claim_url ?? existingCred.claim_url),
         hasAppToken: Boolean(getAppToken()),
         wallet: emptyWalletSummary("unauthenticated"),
       },
@@ -901,6 +908,7 @@ export async function ensureSignedIn(
         authenticated: false,
         state: "sign_in",
         claimUrl: prov.credential.claim_url ?? `${ORIGIN}/wallet`,
+        embedUrl: embedUrlFor(prov.credential.claim_url),
         hasAppToken: true,
         wallet: emptyWalletSummary("unauthenticated"),
       },
