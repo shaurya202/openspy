@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { queryNominatim, queryPhoton } from "@/lib/geo-engine";
 import {
   buildDeterministicResult,
-  rankSignLines,
+  extractSignQueries,
   signMatchScore,
   type SignMatch,
 } from "@/lib/deterministic-engine";
@@ -21,24 +21,33 @@ export async function POST(req: NextRequest) {
     mode?: ScanMode;
   } | null;
 
-  const lines = rankSignLines((body?.text ?? "").slice(0, 2000));
-  if (lines.length === 0) {
+  const queries = extractSignQueries((body?.text ?? "").slice(0, 2000));
+  if (queries.length === 0) {
     return NextResponse.json({ result: null });
   }
 
   const mode: ScanMode = body?.mode === "deep" ? "deep" : "quick";
 
   const batches = await Promise.all(
-    lines.map(async (line) => {
-      const photon = await queryPhoton(line);
-      return { line, places: photon.length > 0 ? photon : await queryNominatim(line) };
+    queries.map(async (query) => {
+      const photon = await queryPhoton(query.query);
+      return {
+        query,
+        places:
+          photon.length > 0 ? photon : await queryNominatim(query.query),
+      };
     })
   );
 
   const matches: SignMatch[] = [];
-  for (const { line, places } of batches) {
-    for (const place of places.slice(0, 3)) {
-      matches.push({ line, place, score: signMatchScore(line, place) });
+  for (const { query, places } of batches) {
+    for (const place of places.slice(0, 5)) {
+      matches.push({
+        line: query.query,
+        place,
+        score: signMatchScore(query.query, place),
+        distanceMeters: query.distanceMeters,
+      });
     }
   }
 

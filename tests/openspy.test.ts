@@ -50,9 +50,14 @@ const { signInTarget, claimUrlWithReturn, embedUrlFor, inAppBrowserName } = awai
 const { extractJsonObject, runPass1Vision, runPass2Grounding, runPass3Synthesis } =
   await import("../src/lib/geo-engine");
 
-const { buildDeterministicResult, rankSignLines, signMatchScore } = await import(
-  "../src/lib/deterministic-engine"
-);
+const {
+  buildDeterministicResult,
+  extractSignQueries,
+  rankSignLines,
+  signMatchScore,
+} = await import("../src/lib/deterministic-engine");
+
+const { chooseSpotLabel } = await import("../src/lib/place-name");
 
 const { extractConfidentText } = await import("../src/lib/ocr");
 
@@ -442,6 +447,131 @@ test("extractConfidentText drops low-confidence landscape noise and keeps real s
     ] as never,
   });
   assert.equal(mixed, "ACROPOLIS MUSEUM");
+});
+
+test("distance signs keep the place name and drop a truncated unit", () => {
+  const queries = extractSignQueries("Banff 12 km\nLake Louise 58 k\nLake Louise 58 km");
+  assert.deepEqual(
+    queries.map((query) => query.query),
+    ["Lake Louise", "Banff"]
+  );
+  const louise = queries.find((query) => query.query === "Lake Louise");
+  const banff = queries.find((query) => query.query === "Banff");
+  assert.equal(louise?.distanceMeters, 58_000);
+  assert.equal(banff?.distanceMeters, 12_000);
+  assert.deepEqual(rankSignLines("Banff 12 km\nLake Louise 58 km"), [
+    "Lake Louise",
+    "Banff",
+  ]);
+});
+
+test("Lake Louise does not match Marie Louise Lake in Ontario", () => {
+  const wrong = {
+    display_name:
+      "Marie Louise Lake Lookout, Highway 587, Unorganized Thunder Bay District, Ontario, Canada",
+    lat: 48.39463,
+    lng: -88.78478,
+    type: "viewpoint",
+    className: "tourism",
+    region: "Ontario",
+    country: "Canada",
+  };
+  const right = {
+    display_name: "Lake Louise, Alberta, Canada",
+    lat: 51.4254,
+    lng: -116.1771,
+    type: "water",
+    className: "natural",
+    region: "Alberta",
+    country: "Canada",
+  };
+  assert.ok(signMatchScore("Lake Louise 58 k", wrong) < 0.72);
+  assert.ok(signMatchScore("Lake Louise", right) >= 0.9);
+});
+
+test("Banff and Lake Louise cluster in Alberta and are not a verified pin", () => {
+  const result = buildDeterministicResult({
+    mode: "quick",
+    matches: [
+      {
+        line: "Banff",
+        distanceMeters: 12_000,
+        score: 1,
+        place: {
+          display_name: "Banff, Alberta, Canada",
+          lat: 51.1784,
+          lng: -115.5708,
+          type: "town",
+          className: "place",
+          city: "Banff",
+          region: "Alberta",
+          country: "Canada",
+        },
+      },
+      {
+        line: "Lake Louise",
+        distanceMeters: 58_000,
+        score: 1,
+        place: {
+          display_name: "Lake Louise, Alberta, Canada",
+          lat: 51.4254,
+          lng: -116.1771,
+          type: "water",
+          className: "natural",
+          region: "Alberta",
+          country: "Canada",
+        },
+      },
+      {
+        line: "Lake Louise",
+        distanceMeters: 58_000,
+        score: 0.95,
+        place: {
+          display_name:
+            "Marie Louise Lake Lookout, Highway 587, Ontario, Canada",
+          lat: 48.39463,
+          lng: -88.78478,
+          type: "viewpoint",
+          className: "tourism",
+          region: "Ontario",
+          country: "Canada",
+        },
+      },
+    ],
+  });
+
+  assert.ok(result);
+  assert.notEqual(result?.confidence_tier, "verified_pin");
+  assert.ok((result?.lat ?? 0) > 50);
+  assert.ok((result?.lng ?? 0) < -110);
+  assert.equal(result?.region, "Alberta");
+  assert.ok((result?.radius_meters ?? 0) >= 12_000);
+  assert.ok(result?.clues.every((clue) => !clue.geographic_signal.includes("Ontario")));
+  assert.ok(result?.clues.every((clue) => clue.confidence !== "high"));
+  assert.match(result?.spot_name ?? "", /Banff|Lake Louise/);
+});
+
+test("EXIF place name prefers Moraine Lake over an improvement district", () => {
+  const label = chooseSpotLabel({
+    nominatim: {
+      name: "Improvement District No. 9",
+      type: "administrative",
+      className: "boundary",
+      region: "Alberta",
+      country: "Canada",
+    },
+    photon: {
+      name: "Moraine Lake",
+      type: "lake",
+      className: "natural",
+      region: "Alberta",
+      country: "Canada",
+    },
+  });
+  assert.equal(label.spot_name, "Moraine Lake");
+  assert.equal(label.region, "Alberta");
+  assert.equal(label.country, "Canada");
+  assert.equal(label.city, "");
 });
 
 test("buildDeterministicResult refuses weak or partial matches and never pins a single-word sign", () => {
