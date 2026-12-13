@@ -33,8 +33,6 @@ import {
   saveScanHistory,
 } from "@/lib/history-db";
 
-const SKIP_ACCOUNT_KEY = "openspy.continueWithoutAccount";
-
 interface OpenSpyWorkspaceProps {
   initialGateStatus: PublikGateStatus;
 }
@@ -69,10 +67,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [gateOpen, setGateOpen] = useState(false);
-  const [gateDismissed, setGateDismissed] = useState(false);
   const [gateReason, setGateReason] = useState<string | null>(null);
-  const [accountSkipped, setAccountSkipped] = useState(false);
-  const [gateMounted, setGateMounted] = useState(false);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
 
   const [historyItems, setHistoryItems] = useState<ScanHistoryItem[]>([]);
@@ -117,13 +112,6 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
     }
 
     listScanHistory().then(setHistoryItems).catch(() => {});
-
-    try {
-      setAccountSkipped(window.localStorage.getItem(SKIP_ACCOUNT_KEY) === "1");
-    } catch {
-      setAccountSkipped(false);
-    }
-    setGateMounted(true);
 
     const refreshSession = () => {
       if (document.visibilityState === "hidden") return;
@@ -205,17 +193,6 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
   const requestSignIn = useCallback((reason?: string) => {
     setGateReason(reason ?? null);
     setGateOpen(true);
-  }, []);
-
-  const rememberSkipAccount = useCallback(() => {
-    try {
-      window.localStorage.setItem(SKIP_ACCOUNT_KEY, "1");
-    } catch {
-      // Storage can throw in private mode. The in-memory flag still covers this visit.
-    }
-    setAccountSkipped(true);
-    setGateDismissed(true);
-    setGateOpen(false);
   }, []);
 
   const aiAvailability = gateStatus.authenticated
@@ -740,26 +717,6 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
       ? result.source
       : null;
 
-  if (!gateMounted) {
-    return (
-      <main className="relative h-screen w-screen overflow-hidden bg-[#04060a]" />
-    );
-  }
-
-  if (!gateStatus.authenticated && !accountSkipped && !gateDismissed) {
-    return (
-      <main className="relative h-screen w-screen overflow-hidden bg-[#04060a]">
-        <PublikGate
-          status={gateStatus}
-          onStatusChange={setGateStatus}
-          onDismiss={() => setGateDismissed(true)}
-          onContinueWithoutAccount={rememberSkipAccount}
-          reason={gateReason}
-        />
-      </main>
-    );
-  }
-
   const hasSheetContent = Boolean(result || isScanning || previewDataUrl);
   const mobileSheetHeight = !hasSheetContent
     ? "auto"
@@ -978,7 +935,6 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
           status={gateStatus}
           onStatusChange={setGateStatus}
           onDismiss={() => setGateOpen(false)}
-          onContinueWithoutAccount={rememberSkipAccount}
           reason={gateReason}
         />
       )}
