@@ -14,9 +14,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "OpenSpy — Anti-Gatekeeping 3D Satellite Spot Finder",
+  title: "OpenSpy: 3D Satellite Spot Finder",
   description:
-    "Drop any travel screenshot, photo, or video frame to pinpoint public landmarks, cafés, beaches, and viewpoints on an interactive 3D satellite globe — powered by Publik AI.",
+    "Drop a travel screenshot, photo, or video frame to locate public landmarks, cafés, beaches, and viewpoints on a 3D satellite globe, with optional Publik AI.",
 };
 
 export default function RootLayout({
@@ -27,7 +27,7 @@ export default function RootLayout({
   return (
     <html lang="en" className="dark">
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-[#06080c] text-[#e6edf3]`}
+        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-[#0c0d0f] text-[#f2ede0]`}
       >
         {children}
       </body>

@@ -240,7 +240,7 @@ async function callChatCompletion(params: {
       params.model.startsWith("publik-")
     ) {
       throw new Error(
-        `${baseMsg} — Hint: "${params.model}" is a Publik tier ID. Open Settings and set Vision Model Override to a model supported by your custom provider.`
+        `${baseMsg} Hint: "${params.model}" is a Publik tier ID. Open Settings and set Vision Model Override to a model supported by your custom provider.`
       );
     }
     throw new Error(baseMsg);

@@ -31,20 +31,20 @@ const GLOBE_STYLE: maplibregl.StyleSpecification = {
   glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
   sprite: "https://tiles.openfreemap.org/sprites/ofm_f384/ofm",
   sky: {
-    "sky-color": "#04060a",
-    "sky-horizon-blend": 0.42,
-    "horizon-color": "#0e293d",
-    "horizon-fog-blend": 0.55,
-    "fog-color": "#071019",
-    "fog-ground-blend": 0.3,
+    "sky-color": "#0c0d0f",
+    "sky-horizon-blend": 0.36,
+    "horizon-color": "#262015",
+    "horizon-fog-blend": 0.45,
+    "fog-color": "#111214",
+    "fog-ground-blend": 0.25,
     "atmosphere-blend": [
       "interpolate",
       ["linear"],
       ["zoom"],
       0,
-      0.95,
+      0.85,
       6,
-      0.55,
+      0.45,
       11,
       0,
     ],
@@ -104,7 +104,7 @@ const GLOBE_STYLE: maplibregl.StyleSpecification = {
         ["!=", ["get", "maritime"], 1],
       ],
       paint: {
-        "line-color": "rgba(34, 211, 238, 0.36)",
+        "line-color": "rgba(245, 184, 46, 0.34)",
         "line-width": ["interpolate", ["linear"], ["zoom"], 1, 0.7, 6, 1.4],
       },
     },
@@ -474,7 +474,7 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
           type: "fill",
           source: "openspy-radar",
           paint: {
-            "fill-color": "#22d3ee",
+            "fill-color": "#f5b82e",
             "fill-opacity": 0.14,
           },
         });
@@ -484,7 +484,7 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
           type: "line",
           source: "openspy-radar",
           paint: {
-            "line-color": "#22d3ee",
+            "line-color": "#f5b82e",
             "line-width": 1.8,
             "line-dasharray": [3, 2],
             "line-opacity": 0.85,
@@ -496,10 +496,10 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
           type: "line",
           source: "openspy-arcs",
           paint: {
-            "line-color": "#f59e0b",
+            "line-color": "#f5b82e",
             "line-width": 1.4,
             "line-dasharray": [4, 4],
-            "line-opacity": 0.72,
+            "line-opacity": 0.78,
           },
         });
 
@@ -568,15 +568,15 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
 
       if (result.confidence_tier === "verified_pin") {
         if (!isValidCoord(result.lat, result.lng)) return;
-        map.setPaintProperty("openspy-radar-fill", "fill-color", "#10b981");
-        map.setPaintProperty("openspy-radar-stroke", "line-color", "#10b981");
+        map.setPaintProperty("openspy-radar-fill", "fill-color", "#63c77a");
+        map.setPaintProperty("openspy-radar-stroke", "line-color", "#63c77a");
 
         const el = document.createElement("div");
         el.className = "relative flex items-center justify-center";
         el.innerHTML = `
-          <div class="w-10 h-10 rounded-full border border-emerald-400/70 bg-emerald-500/15 animate-radar-pulse"></div>
-          <div class="absolute w-3.5 h-3.5 rounded-full bg-emerald-400 border-2 border-[#06080c] shadow-[0_0_16px_rgba(16,185,129,0.95)]"></div>
-          <div class="absolute left-5 top-1/2 -translate-y-1/2 whitespace-nowrap px-2 py-0.5 rounded bg-[#090d14]/90 border border-emerald-400/40 text-[11px] font-mono text-emerald-300 shadow-lg">
+          <div class="w-10 h-10 rounded-full border border-[#63c77a]/70 bg-[#63c77a]/15 animate-radar-pulse"></div>
+          <div class="absolute w-3.5 h-3.5 rounded-full bg-[#63c77a] border-2 border-[#0c0d0f] shadow-[0_0_12px_rgba(99,199,122,0.85)]"></div>
+          <div class="openspy-flap absolute left-5 top-1/2 -translate-y-1/2 whitespace-nowrap px-2 py-0.5 rounded-[2px] border border-[#63c77a]/55 text-[11px] font-mono uppercase tracking-wider text-[#63c77a] shadow-lg">
             ${escapeHtml(result.spot_name)}
           </div>
         `;
@@ -586,15 +586,15 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
         markersRef.current.push(marker);
       } else if (result.confidence_tier === "neighborhood_radius") {
         if (!isValidCoord(result.lat, result.lng)) return;
-        map.setPaintProperty("openspy-radar-fill", "fill-color", "#22d3ee");
-        map.setPaintProperty("openspy-radar-stroke", "line-color", "#22d3ee");
+        map.setPaintProperty("openspy-radar-fill", "fill-color", "#f2ede0");
+        map.setPaintProperty("openspy-radar-stroke", "line-color", "#f2ede0");
 
         const el = document.createElement("div");
         el.className = "relative flex items-center justify-center";
         el.innerHTML = `
-          <div class="w-8 h-8 rounded-full border border-cyan-400/70 bg-cyan-500/15 animate-radar-pulse"></div>
-          <div class="absolute w-3 h-3 rounded-full bg-cyan-400 border-2 border-[#06080c] shadow-[0_0_14px_rgba(34,211,238,0.9)]"></div>
-          <div class="absolute left-5 top-1/2 -translate-y-1/2 whitespace-nowrap px-2 py-0.5 rounded bg-[#090d14]/90 border border-cyan-400/40 text-[11px] font-mono text-cyan-200 shadow-lg">
+          <div class="w-8 h-8 rounded-full border border-[#f2ede0]/70 bg-[#f2ede0]/12 animate-radar-pulse"></div>
+          <div class="absolute w-3 h-3 rounded-full bg-[#f2ede0] border-2 border-[#0c0d0f] shadow-[0_0_10px_rgba(242,237,224,0.8)]"></div>
+          <div class="openspy-flap absolute left-5 top-1/2 -translate-y-1/2 whitespace-nowrap px-2 py-0.5 rounded-[2px] border border-[#f2ede0]/45 text-[11px] font-mono uppercase tracking-wider text-[#f2ede0] shadow-lg">
             ${escapeHtml(result.city || result.spot_name)} · ${(result.radius_meters / 1000).toFixed(1)} km
           </div>
         `;
@@ -603,18 +603,18 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
           .addTo(map);
         markersRef.current.push(marker);
       } else {
-        map.setPaintProperty("openspy-radar-fill", "fill-color", "#f59e0b");
-        map.setPaintProperty("openspy-radar-stroke", "line-color", "#f59e0b");
+        map.setPaintProperty("openspy-radar-fill", "fill-color", "#f5b82e");
+        map.setPaintProperty("openspy-radar-stroke", "line-color", "#f5b82e");
 
         for (const cand of result.candidates) {
           if (!isValidCoord(cand.lat, cand.lng)) continue;
           const isSelected = activeCandidateRank === cand.rank;
           const el = document.createElement("button");
           el.type = "button";
-          el.className = `openspy-press group relative flex items-center gap-1.5 px-2 py-1 rounded-md border font-mono text-[11px] transition-transform duration-150 ease-out cursor-pointer shadow-lg ${
+          el.className = `openspy-press group relative flex items-center gap-1.5 px-2 py-1 rounded-[2px] border font-mono text-[11px] transition-transform duration-150 ease-out cursor-pointer shadow-lg ${
             isSelected
-              ? "bg-amber-400 text-[#06080c] border-amber-200 scale-110 font-semibold z-20"
-              : "bg-[#090d14]/90 text-amber-300 border-amber-400/45 hover:border-amber-300"
+              ? "bg-[#f5b82e] text-[#11100b] border-[#fce39d] scale-110 font-semibold z-20"
+              : "openspy-flap text-[#f5b82e] border-[#f5b82e]/50 hover:border-[#f5b82e]"
           }`;
           el.innerHTML = `<span>#${cand.rank}</span><span>${cand.probability_percent}%</span>`;
           el.addEventListener("click", (e) => {
@@ -630,12 +630,28 @@ export const GlobeMap = forwardRef<GlobeMapHandle, GlobeMapProps>(
     }, [mapReady, result, activeCandidateRank]);
 
     return (
-      <div className="relative w-full h-full bg-[#04060a]">
+      <div className="relative w-full h-full bg-[#0c0d0f]">
         <div ref={containerRef} className="w-full h-full" />
-        {/* Subtle orbital vignette */}
+        {/* Diagonal station transit sightline & warm matte vignette */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          className="pointer-events-none hidden md:block absolute inset-0 h-full w-full opacity-20"
+        >
+          <line
+            x1="0"
+            y1="8"
+            x2="100"
+            y2="92"
+            stroke="#f5b82e"
+            strokeWidth="0.12"
+            strokeDasharray="1.2 1.6"
+          />
+        </svg>
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_58%,rgba(4,6,10,0.62)_100%)]"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_58%,rgba(10,11,13,0.68)_100%)]"
         />
       </div>
     );

@@ -379,7 +379,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
           type: "step",
           step: "On-device Sign Reading",
           detail:
-            "Running OCR in your browser — the image stays on this device.",
+            "Running OCR in your browser; the image stays on this device.",
         },
       ]);
 
@@ -779,7 +779,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
   };
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-[#04060a]">
+    <main className="relative h-screen w-screen overflow-hidden bg-[#0c0d0f]">
       {/* Full-bleed 3D Satellite Globe */}
       <GlobeMap
         ref={globeRef}
@@ -817,7 +817,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
                 }
               : undefined
           }
-          className="pointer-events-auto flex flex-col w-full max-h-[86dvh] openspy-glass rounded-t-2xl border-t border-x border-slate-700/45 overflow-hidden md:contents"
+          className="pointer-events-auto flex flex-col w-full max-h-[86dvh] openspy-glass rounded-t-[4px] border-t border-x border-[#2c2f36] overflow-hidden md:contents"
         >
           {/* Mobile Sheet Drag Handle */}
           <button
@@ -829,7 +829,7 @@ export function OpenSpyWorkspace({ initialGateStatus }: OpenSpyWorkspaceProps) {
             aria-label="Resize panel"
             className="flex md:hidden w-full shrink-0 items-center justify-center py-2.5 touch-none cursor-grab active:cursor-grabbing"
           >
-            <span className="h-1 w-9 rounded-full bg-slate-500/60" />
+            <span className="h-1 w-9 rounded-[1px] bg-[#f5b82e]/60" />
           </button>
 
           <div className="flex-1 overflow-y-auto overscroll-contain openspy-scroll md:contents">

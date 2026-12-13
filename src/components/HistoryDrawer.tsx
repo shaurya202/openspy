@@ -97,14 +97,14 @@ export function HistoryDrawer({
           transform: dragX !== 0 ? `translateX(${dragX}px)` : undefined,
           transition: isDragging ? "none" : "transform 240ms cubic-bezier(0.22, 1, 0.36, 1)",
         }}
-        className="openspy-drawer-in openspy-modal flex h-full w-full max-w-sm flex-col border-l border-slate-700/50 p-5 touch-pan-y"
+        className="openspy-drawer-in openspy-modal flex h-full w-full max-w-sm flex-col border-l border-[#2c2f36] p-5 touch-pan-y"
       >
-        <div className="flex items-center justify-between pb-4 border-b border-slate-800">
+        <div className="flex items-center justify-between pb-3.5 border-b border-[#2c2f36]">
           <div>
-            <h2 className="text-sm font-semibold text-slate-100 font-mono tracking-wider">
-              RECON HISTORY
+            <h2 className="text-xs font-semibold text-[#f2ede0] font-mono uppercase tracking-[0.16em]">
+              ARRIVAL LOG
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-[11px] text-[#9a9486]">
               Saved locally in your browser
             </p>
           </div>
@@ -113,7 +113,7 @@ export function HistoryDrawer({
               <button
                 type="button"
                 onClick={() => setConfirmClear(true)}
-                className="text-[11px] font-mono text-rose-300 hover:text-rose-200 cursor-pointer"
+                className="text-[11px] font-mono text-[#e0563c] hover:text-[#f2ede0] cursor-pointer"
               >
                 Clear
               </button>
@@ -126,14 +126,14 @@ export function HistoryDrawer({
                     setConfirmClear(false);
                     onClearAll();
                   }}
-                  className="rounded border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-[11px] font-mono text-rose-200 hover:bg-rose-500/25 cursor-pointer"
+                  className="rounded-[2px] border border-[#e0563c]/55 bg-[#e0563c]/15 px-2 py-0.5 text-[11px] font-mono text-[#e0563c] hover:bg-[#e0563c]/25 cursor-pointer"
                 >
                   Confirm
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmClear(false)}
-                  className="text-[11px] font-mono text-slate-400 hover:text-slate-200 cursor-pointer"
+                  className="text-[11px] font-mono text-[#9a9486] hover:text-[#f2ede0] cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -143,17 +143,17 @@ export function HistoryDrawer({
               type="button"
               onClick={onClose}
               aria-label="Close history"
-              className="rounded-lg border border-slate-800 p-1.5 text-slate-400 hover:text-white cursor-pointer"
+              className="openspy-flap rounded-[2px] p-1.5 text-[#9a9486] hover:text-[#f2ede0] cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
         </div>
 
-        <div className="mt-4 flex-1 space-y-2.5 overflow-y-auto openspy-scroll pr-1">
+        <div className="mt-4 flex-1 space-y-2 overflow-y-auto openspy-scroll pr-1">
           {items.length === 0 ? (
-            <div className="flex h-48 flex-col items-center justify-center text-center text-xs text-slate-500">
-              <Clock className="h-6 w-6 mb-2 text-slate-600" />
+            <div className="flex h-48 flex-col items-center justify-center text-center text-xs text-[#9a9486]">
+              <Clock className="h-6 w-6 mb-2 text-[#5c5950]" />
               <p>No recon scans saved yet.</p>
               <p className="mt-1">
                 Every located spot is cached locally for instant zero-cost
@@ -164,7 +164,7 @@ export function HistoryDrawer({
             items.map((item) => (
               <div
                 key={item.id}
-                className="group flex gap-3 rounded-xl border border-slate-800 bg-[#06090f] p-2.5 transition hover:border-cyan-500/45"
+                className="openspy-flap group flex gap-3 rounded-[2px] p-2.5 transition hover:border-[#f5b82e]/55"
               >
                 <button
                   type="button"
@@ -178,21 +178,21 @@ export function HistoryDrawer({
                   <img
                     src={item.thumbnailDataUrl}
                     alt={item.result.spot_name}
-                    className="h-16 w-16 shrink-0 rounded-lg object-cover border border-slate-800"
+                    className="h-14 w-14 shrink-0 rounded-[2px] object-cover border border-[#2c2f36]"
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
-                      <MapPin className="h-3 w-3 shrink-0 text-cyan-300" />
-                      <span className="truncate text-xs font-medium text-slate-100">
+                      <MapPin className="h-3 w-3 shrink-0 text-[#f5b82e]" />
+                      <span className="truncate text-[11px] font-mono uppercase tracking-wider text-[#f2ede0]">
                         {item.result.spot_name}
                       </span>
                     </div>
-                    <p className="truncate text-[11px] text-slate-400 mt-0.5">
+                    <p className="truncate text-[11px] text-[#9a9486] mt-0.5">
                       {[item.result.city, item.result.country]
                         .filter(Boolean)
                         .join(", ") || item.result.confidence_tier}
                     </p>
-                    <p className="text-[11px] font-mono text-cyan-300/80 mt-1">
+                    <p className="text-[10px] font-mono text-[#f5b82e]/85 mt-1">
                       {formatCoordinates(item.result.lat, item.result.lng)}
                     </p>
                   </div>
@@ -201,7 +201,7 @@ export function HistoryDrawer({
                   type="button"
                   onClick={() => onDelete(item.id)}
                   aria-label={`Delete ${item.result.spot_name}`}
-                  className="openspy-press self-start flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800/70 hover:text-rose-400 cursor-pointer"
+                  className="openspy-press self-start flex h-8 w-8 items-center justify-center rounded-[2px] text-[#9a9486] hover:bg-[#0a0b0d] hover:text-[#e0563c] cursor-pointer"
                   title="Delete entry"
                 >
                   <Trash2 className="h-3.5 w-3.5" />

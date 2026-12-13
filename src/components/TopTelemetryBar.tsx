@@ -49,100 +49,100 @@ export function TopTelemetryBar({
   })();
 
   return (
-    <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-2 px-2.5 py-2.5 sm:gap-3 sm:px-5 sm:py-3">
-      {/* Brand & Anti-Gatekeeping Mission */}
-      <div className="pointer-events-auto openspy-glass flex items-center gap-2 sm:gap-2.5 rounded-xl border border-slate-700/40 px-2.5 py-1.5 sm:px-3 sm:py-2">
-        <button
-          type="button"
-          onClick={onResetGlobe}
-          title="Reset Orbital Globe View"
-          aria-label="Reset orbital globe view"
-          className="openspy-press flex h-8 w-8 items-center justify-center rounded-lg border border-cyan-400/35 bg-cyan-500/10 text-cyan-300 transition hover:bg-cyan-500/20 cursor-pointer"
-        >
-          <Compass className="h-4 w-4" />
-        </button>
-        <div className="leading-tight">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold tracking-[0.16em] text-slate-100 font-mono">
-              OPENSPY
-            </span>
-            <span className="hidden md:inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-mono text-emerald-300">
-              <ShieldCheck className="h-3 w-3" />
-              PUBLIC SPOTS ONLY
-            </span>
+    <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-start justify-between gap-2 px-2.5 py-2.5 sm:gap-3 sm:px-5 sm:py-3">
+      {/* Left Board Register: Brand + Recon Mode Split-Flaps */}
+      <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <div className="openspy-glass openspy-chamfer flex items-center gap-2 border border-[#2c2f36] px-2.5 py-1.5 sm:px-3">
+          <button
+            type="button"
+            onClick={onResetGlobe}
+            title="Reset Orbital Globe View"
+            aria-label="Reset orbital globe view"
+            className="openspy-press openspy-flap flex h-7 w-7 items-center justify-center rounded-[2px] text-[#f5b82e] transition hover:border-[#f5b82e]/60 cursor-pointer"
+          >
+            <Compass className="h-3.5 w-3.5" />
+          </button>
+          <div className="leading-tight">
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-bold tracking-[0.2em] text-[#f2ede0] font-mono">
+                OPENSPY
+              </span>
+              <span className="hidden md:inline-flex items-center gap-1 rounded-[2px] border border-[#63c77a]/35 bg-[#63c77a]/10 px-1.5 py-0.5 text-[10px] font-mono tracking-wider text-[#63c77a]">
+                <ShieldCheck className="h-3 w-3" />
+                PUBLIC SPOTS
+              </span>
+            </div>
+            <p className="hidden sm:block text-[10px] font-mono uppercase tracking-[0.12em] text-[#9a9486]">
+              Departure Board Spot Locator
+            </p>
           </div>
-          <p className="hidden sm:block text-xs text-slate-400">
-            Anti-Gatekeeping Travel &amp; Landmark Recon
-          </p>
+        </div>
+
+        {/* Mode Split-Flaps (tucked along the top-left rail instead of centered template pill) */}
+        <div className="openspy-glass hidden sm:flex items-center gap-1 rounded-[3px] border border-[#2c2f36] p-1">
+          <button
+            type="button"
+            onClick={() => onModeChange("quick")}
+            title="Fast single-pass visual & web check"
+            className={`openspy-press flex items-center gap-1.5 rounded-[2px] px-2.5 py-1.5 text-[11px] font-mono tracking-wider transition cursor-pointer ${
+              mode === "quick"
+                ? "bg-[#f5b82e] text-[#11100b] font-semibold"
+                : "openspy-flap text-[#9a9486] hover:text-[#f2ede0]"
+            }`}
+          >
+            <Zap className="h-3 w-3" />
+            <span>QUICK</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onModeChange("deep")}
+            title="Multi-pass deep landmark & OSINT recon"
+            className={`openspy-press flex items-center gap-1.5 rounded-[2px] px-2.5 py-1.5 text-[11px] font-mono tracking-wider transition cursor-pointer ${
+              mode === "deep"
+                ? "bg-[#f5b82e] text-[#11100b] font-semibold"
+                : "openspy-flap text-[#9a9486] hover:text-[#f2ede0]"
+            }`}
+          >
+            <Sparkles className="h-3 w-3" />
+            <span>DEEP</span>
+          </button>
         </div>
       </div>
 
-      {/* Center: Quick Recon vs Deep Recon */}
-      <div className="pointer-events-auto openspy-glass hidden sm:flex items-center rounded-xl border border-slate-700/40 p-1">
-        <button
-          type="button"
-          onClick={() => onModeChange("quick")}
-          title="Fast single-pass visual & web check"
-          className={`openspy-press flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-mono transition cursor-pointer ${
-            mode === "quick"
-              ? "bg-cyan-400/15 text-cyan-300 border border-cyan-400/35"
-              : "text-slate-400 hover:text-slate-200 border border-transparent"
-          }`}
-        >
-          <Zap className="h-3.5 w-3.5" />
-          <span>QUICK RECON</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onModeChange("deep")}
-          title="Multi-pass deep landmark & OSINT recon"
-          className={`openspy-press flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-mono transition cursor-pointer ${
-            mode === "deep"
-              ? "bg-amber-400/15 text-amber-300 border border-amber-400/35"
-              : "text-slate-400 hover:text-slate-200 border border-transparent"
-          }`}
-        >
-          <Sparkles className="h-3.5 w-3.5" />
-          <span>DEEP RECON</span>
-        </button>
-      </div>
-
-      {/* Right: Unified Account/Settings & History */}
-      <div className="pointer-events-auto openspy-glass flex items-center gap-1.5 sm:gap-2 rounded-xl border border-slate-700/40 px-2 py-1.5 sm:px-2.5">
+      {/* Right Register: Account/Usage Flap & History Log */}
+      <div className="pointer-events-auto openspy-glass flex items-center gap-1.5 rounded-[3px] border border-[#2c2f36] p-1">
         <button
           type="button"
           onClick={onOpenSettings}
-          className="openspy-press flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700/60 bg-slate-900/70 px-2 sm:px-2.5 py-1.5 text-[11px] font-mono text-slate-200 transition hover:border-cyan-400/40 cursor-pointer"
+          className="openspy-press openspy-flap flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-[2px] px-2 sm:px-2.5 py-1 text-[11px] font-mono tracking-wider text-[#f2ede0] transition hover:border-[#f5b82e]/50 cursor-pointer"
           title="Publik Account, Usage & API Keys"
           aria-label="Publik account and settings"
         >
           <span
             className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-              wallet.connected ? "bg-emerald-400" : "bg-amber-400"
+              wallet.connected ? "bg-[#63c77a]" : "bg-[#f5b82e]"
             }`}
           />
           <span>{usageBadgeLabel}</span>
           {wallet.handle && (
-            <span className="hidden lg:inline text-slate-400">
+            <span className="hidden lg:inline text-[#9a9486]">
               @{wallet.handle}
             </span>
           )}
-          <Settings className="h-3.5 w-3.5 text-slate-400 ml-0.5" />
+          <Settings className="h-3 w-3 text-[#9a9486] ml-0.5" />
         </button>
 
         <button
           type="button"
           onClick={onOpenHistory}
-          className="openspy-press relative flex min-h-8 items-center gap-1.5 rounded-lg border border-slate-700/60 bg-slate-900/70 px-2 sm:px-2.5 py-1.5 text-xs text-slate-300 transition hover:border-slate-500 hover:text-white cursor-pointer"
+          className="openspy-press openspy-flap relative flex min-h-8 items-center gap-1.5 rounded-[2px] px-2 sm:px-2.5 py-1 text-[11px] font-mono tracking-wider text-[#d6d0c2] transition hover:border-[#f5b82e]/50 hover:text-[#f2ede0] cursor-pointer"
           title="Local Scan History"
           aria-label="Open recon history"
         >
-          <History className="h-3.5 w-3.5" />
-          <span className="hidden md:inline text-[11px] font-mono">
-            HISTORY
-          </span>
+          <History className="h-3 w-3 text-[#9a9486]" />
+          <span className="hidden md:inline">LOG</span>
           {historyCount > 0 && (
-            <span className="rounded bg-cyan-500/20 px-1 text-[11px] font-mono text-cyan-300">
+            <span className="rounded-[2px] bg-[#f5b82e] px-1 text-[10px] font-bold text-[#11100b]">
               {historyCount}
             </span>
           )}

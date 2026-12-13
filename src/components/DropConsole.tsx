@@ -179,7 +179,8 @@ export function DropConsole({
   };
 
   return (
-    <aside className="pointer-events-auto flex flex-col gap-3 w-full md:w-[22.25rem] md:max-w-[calc(100vw-1.5rem)] md:max-h-[calc(100vh-5.5rem)] md:overflow-y-auto openspy-scroll md:openspy-scroll-fade md:openspy-glass md:rounded-2xl md:border md:border-slate-700/40 px-3.5 pt-1 pb-3 md:p-4">
+    <aside className="pointer-events-auto flex flex-col gap-3 w-full md:w-[22.25rem] md:max-w-[calc(100vw-1.5rem)] md:max-h-[calc(100vh-5.5rem)] md:overflow-y-auto openspy-scroll md:openspy-scroll-fade md:openspy-glass md:rounded-[4px] md:border md:border-[#2c2f36] px-3.5 pt-1 pb-3 md:p-4">
+      <div className="hidden md:block -mx-4 -mt-4 mb-0.5 h-1.5 openspy-diagonal-rail border-b border-[#2c2f36]" />
       {/* Compact mobile summary strip when a result is already displayed */}
       {compactMobile && previewDataUrl && (
         <div className="flex md:hidden items-center justify-between gap-2.5">
@@ -188,13 +189,13 @@ export function DropConsole({
             <img
               src={previewDataUrl}
               alt="Active recon frame"
-              className="h-10 w-10 shrink-0 rounded-lg object-cover border border-slate-700/60"
+              className="h-10 w-10 shrink-0 rounded-[2px] object-cover border border-[#2c2f36]"
             />
             <div className="min-w-0">
-              <div className="text-xs font-medium text-slate-100 truncate">
-                Active Recon Frame
+              <div className="text-[11px] font-mono uppercase tracking-wider text-[#f2ede0] truncate">
+                Active Frame
               </div>
-              <div className="text-[11px] font-mono text-slate-400">
+              <div className="text-[10px] font-mono text-[#9a9486]">
                 {privacyReport?.facesBlurred
                   ? `${privacyReport.facesDetected} face(s) blurred`
                   : "Sanitized locally"}
@@ -205,7 +206,7 @@ export function DropConsole({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="openspy-press rounded-lg border border-slate-700 bg-slate-900/80 px-2.5 py-1.5 text-[11px] font-mono text-slate-200 hover:border-cyan-400/60 cursor-pointer"
+              className="openspy-press openspy-flap rounded-[2px] px-2.5 py-1.5 text-[11px] font-mono text-[#f2ede0] hover:border-[#f5b82e]/60 cursor-pointer"
             >
               NEW
             </button>
@@ -216,7 +217,7 @@ export function DropConsole({
                 onClearMedia();
               }}
               aria-label="Clear media"
-              className="openspy-press flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-900/80 text-slate-300 hover:text-white cursor-pointer"
+              className="openspy-press openspy-flap flex h-8 w-8 items-center justify-center rounded-[2px] text-[#9a9486] hover:text-[#f2ede0] cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -227,7 +228,7 @@ export function DropConsole({
       {aiAvailability === "unavailable" && (
         <div
           role="status"
-          className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-xs leading-relaxed text-amber-100"
+          className="rounded-[3px] border border-[#f5b82e]/40 bg-[#f5b82e]/10 px-3 py-2 text-[11px] leading-relaxed text-[#f2ede0]"
         >
           AI visual recon is not available on this server. A photo can still
           be located from EXIF GPS or on-device sign reading. Sign in with
@@ -237,7 +238,7 @@ export function DropConsole({
       )}
 
       {aiAvailability === "optional" && (
-        <div className="rounded-xl border border-cyan-400/30 bg-cyan-500/10 px-3 py-2.5 text-xs leading-relaxed text-cyan-50">
+        <div className="rounded-[3px] border border-[#2c2f36] bg-[#181a1e] px-3 py-2 text-[11px] leading-relaxed text-[#d6d0c2]">
           <p>
             EXIF GPS and on-device sign reading work with no account. Sign in
             with Publik before you upload if you want AI visual recon.
@@ -245,7 +246,7 @@ export function DropConsole({
           <button
             type="button"
             onClick={onRequestSignIn}
-            className="openspy-press mt-2 inline-flex items-center gap-1.5 rounded-lg bg-cyan-400 px-3 py-1.5 text-[11px] font-semibold text-[#05070b] hover:bg-cyan-300 cursor-pointer"
+            className="openspy-press mt-2 inline-flex items-center gap-1.5 rounded-[2px] bg-[#f5b82e] px-3 py-1.5 text-[11px] font-mono font-semibold uppercase tracking-wider text-[#11100b] hover:bg-[#ffc745] cursor-pointer"
           >
             Sign in with Publik
           </button>
@@ -255,7 +256,7 @@ export function DropConsole({
       {aiAvailability === "pending" && !authenticated && (
         <div
           role="status"
-          className="rounded-xl border border-slate-700 bg-slate-900/70 px-3 py-2.5 text-xs leading-relaxed text-slate-300"
+          className="rounded-[3px] border border-[#2c2f36] bg-[#181a1e] px-3 py-2 text-[11px] leading-relaxed text-[#9a9486]"
         >
           Checking whether Sign in with Publik is available. EXIF GPS and
           on-device sign reading work either way.
@@ -265,7 +266,7 @@ export function DropConsole({
       {aiNotice && (
         <div
           role="status"
-          className="flex items-start justify-between gap-2 rounded-xl border border-cyan-400/30 bg-cyan-500/10 px-3 py-2.5 text-xs leading-relaxed text-cyan-50"
+          className="flex items-start justify-between gap-2 rounded-[3px] border border-[#f5b82e]/45 bg-[#f5b82e]/10 px-3 py-2 text-[11px] leading-relaxed text-[#f2ede0]"
         >
           <div className="space-y-2">
             <p>{aiNotice}</p>
@@ -273,7 +274,7 @@ export function DropConsole({
               <button
                 type="button"
                 onClick={onRequestSignIn}
-                className="openspy-press inline-flex items-center gap-1.5 rounded-lg bg-cyan-400 px-3 py-1.5 text-[11px] font-semibold text-[#05070b] hover:bg-cyan-300 cursor-pointer"
+                className="openspy-press inline-flex items-center gap-1.5 rounded-[2px] bg-[#f5b82e] px-3 py-1.5 text-[11px] font-mono font-semibold uppercase tracking-wider text-[#11100b] hover:bg-[#ffc745] cursor-pointer"
               >
                 Sign in with Publik
               </button>
@@ -283,7 +284,7 @@ export function DropConsole({
             type="button"
             onClick={onDismissAiNotice}
             aria-label="Dismiss AI notice"
-            className="openspy-press flex h-7 w-7 shrink-0 items-center justify-center rounded text-cyan-200 hover:text-white cursor-pointer"
+            className="openspy-press flex h-7 w-7 shrink-0 items-center justify-center rounded-[2px] text-[#f5b82e] hover:text-[#f2ede0] cursor-pointer"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -292,28 +293,28 @@ export function DropConsole({
 
       <div className={compactMobile ? "hidden md:flex md:flex-col md:gap-3" : "flex flex-col gap-3"}>
       {/* Mobile Quick/Deep switcher */}
-      <div className="flex sm:hidden items-center rounded-lg border border-slate-800 bg-[#06080c] p-1">
+      <div className="flex sm:hidden items-center gap-1 rounded-[3px] border border-[#2c2f36] bg-[#0a0b0d] p-1">
         <button
           type="button"
           onClick={() => onModeChange("quick")}
-          className={`openspy-press flex-1 rounded py-1.5 text-[11px] font-mono cursor-pointer ${
+          className={`openspy-press flex-1 rounded-[2px] py-1.5 text-[11px] font-mono tracking-wider cursor-pointer ${
             mode === "quick"
-              ? "bg-cyan-400/15 text-cyan-300"
-              : "text-slate-400"
+              ? "bg-[#f5b82e] text-[#11100b] font-semibold"
+              : "text-[#9a9486]"
           }`}
         >
-          QUICK RECON
+          QUICK
         </button>
         <button
           type="button"
           onClick={() => onModeChange("deep")}
-          className={`openspy-press flex-1 rounded py-1.5 text-[11px] font-mono cursor-pointer ${
+          className={`openspy-press flex-1 rounded-[2px] py-1.5 text-[11px] font-mono tracking-wider cursor-pointer ${
             mode === "deep"
-              ? "bg-amber-400/15 text-amber-300"
-              : "text-slate-400"
+              ? "bg-[#f5b82e] text-[#11100b] font-semibold"
+              : "text-[#9a9486]"
           }`}
         >
-          DEEP RECON
+          DEEP
         </button>
       </div>
 
@@ -335,34 +336,34 @@ export function DropConsole({
               fileInputRef.current?.click();
             }
           }}
-          className={`openspy-press group relative flex flex-col items-center justify-center rounded-xl border border-dashed px-4 py-5 md:py-7 text-center transition cursor-pointer ${
+          className={`openspy-press group relative flex flex-col items-center justify-center rounded-[3px] border border-dashed px-4 py-5 md:py-6 text-center transition cursor-pointer ${
             dragActive
-              ? "border-cyan-400 bg-cyan-500/10"
-              : "border-slate-700/70 hover:border-cyan-400/50 hover:bg-cyan-500/[0.04]"
+              ? "border-[#f5b82e] bg-[#f5b82e]/10"
+              : "border-[#363940] bg-[#0d0e11] hover:border-[#f5b82e]/65 hover:bg-[#16181c]"
           }`}
         >
-          <div className="mb-2.5 md:mb-3 flex h-10 w-10 md:h-11 md:w-11 items-center justify-center rounded-xl border border-cyan-400/30 bg-cyan-500/10 text-cyan-300 transition group-hover:scale-105">
-            <Upload className="h-5 w-5" />
+          <div className="openspy-flap mb-2.5 flex h-9 w-9 items-center justify-center rounded-[2px] text-[#f5b82e] transition group-hover:scale-105">
+            <Upload className="h-4 w-4" />
           </div>
-          <p className="text-sm font-medium text-slate-100">
-            Drop screenshot, photo, or clip
+          <p className="text-[12px] font-mono uppercase tracking-wider text-[#f2ede0]">
+            Drop photo, screenshot, or clip
           </p>
-          <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-            Pinpoint any café, beach, street, or travel spot. EXIF &amp;
+          <p className="mt-1 text-[11px] text-[#9a9486] leading-relaxed">
+            Locate public cafés, beaches, streets, or landmarks. EXIF &amp;
             on-device sign reading need no account.
           </p>
-          <div className="mt-4 hidden sm:flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-mono text-slate-400">
-            <span className="inline-flex items-center gap-1 rounded border border-slate-700/70 bg-slate-900/80 px-2 py-0.5">
-              <ClipboardPaste className="h-3 w-3 text-cyan-300" />
+          <div className="mt-3.5 hidden sm:flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-[#9a9486]">
+            <span className="openspy-flap inline-flex items-center gap-1 rounded-[2px] px-2 py-0.5">
+              <ClipboardPaste className="h-3 w-3 text-[#f5b82e]" />
               ⌘V / Ctrl+V
             </span>
-            <span className="inline-flex items-center gap-1 rounded border border-slate-700/70 bg-slate-900/80 px-2 py-0.5">
-              <Film className="h-3 w-3 text-amber-300" />
+            <span className="openspy-flap inline-flex items-center gap-1 rounded-[2px] px-2 py-0.5">
+              <Film className="h-3 w-3 text-[#f2ede0]" />
               .MP4 / .MOV
             </span>
-            <span className="inline-flex items-center gap-1 rounded border border-slate-700/70 bg-slate-900/80 px-2 py-0.5">
-              <EyeOff className="h-3 w-3 text-emerald-300" />
-              AUTO FACE BLUR
+            <span className="openspy-flap inline-flex items-center gap-1 rounded-[2px] px-2 py-0.5">
+              <EyeOff className="h-3 w-3 text-[#63c77a]" />
+              FACE BLUR
             </span>
           </div>
         </div>
@@ -382,11 +383,11 @@ export function DropConsole({
 
       {/* Video Frame Scrubber */}
       {videoUrl && (
-        <div className="space-y-2.5 rounded-xl border border-slate-700/50 bg-[#06090f] p-3">
-          <div className="flex items-center justify-between text-[11px] font-mono text-amber-300">
+        <div className="space-y-2.5 rounded-[3px] border border-[#2c2f36] bg-[#0a0b0d] p-3">
+          <div className="flex items-center justify-between text-[11px] font-mono tracking-wider text-[#f5b82e]">
             <span className="flex items-center gap-1.5">
               <Film className="h-3.5 w-3.5" />
-              VIDEO FRAME SCRUBBER
+              FRAME SCRUBBER
             </span>
             <button
               type="button"
@@ -394,7 +395,7 @@ export function DropConsole({
                 URL.revokeObjectURL(videoUrl);
                 setVideoUrl(null);
               }}
-              className="text-slate-400 hover:text-white cursor-pointer"
+              className="text-[#9a9486] hover:text-[#f2ede0] cursor-pointer"
               title="Close video"
             >
               <X className="h-3.5 w-3.5" />
@@ -412,7 +413,7 @@ export function DropConsole({
             onTimeUpdate={(e) => {
               setVideoTime(e.currentTarget.currentTime);
             }}
-            className="w-full max-h-52 rounded-lg bg-black object-contain"
+            className="w-full max-h-52 rounded-[2px] bg-black object-contain"
           />
           <input
             type="range"
@@ -425,14 +426,14 @@ export function DropConsole({
               setVideoTime(t);
               if (videoRef.current) videoRef.current.currentTime = t;
             }}
-            className="w-full accent-cyan-400 cursor-pointer"
+            className="w-full accent-[#f5b82e] cursor-pointer"
           />
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => stepFrame(-0.1)}
-                className="rounded border border-slate-700 bg-slate-900 p-1.5 text-slate-300 hover:text-white cursor-pointer"
+                className="openspy-flap rounded-[2px] p-1.5 text-[#d6d0c2] hover:text-[#f2ede0] cursor-pointer"
                 title="Back 0.1s"
               >
                 <SkipBack className="h-3.5 w-3.5" />
@@ -440,7 +441,7 @@ export function DropConsole({
               <button
                 type="button"
                 onClick={togglePlay}
-                className="rounded border border-slate-700 bg-slate-900 p-1.5 text-slate-300 hover:text-white cursor-pointer"
+                className="openspy-flap rounded-[2px] p-1.5 text-[#d6d0c2] hover:text-[#f2ede0] cursor-pointer"
                 title={isPlaying ? "Pause" : "Play"}
               >
                 {isPlaying ? (
@@ -452,12 +453,12 @@ export function DropConsole({
               <button
                 type="button"
                 onClick={() => stepFrame(0.1)}
-                className="rounded border border-slate-700 bg-slate-900 p-1.5 text-slate-300 hover:text-white cursor-pointer"
+                className="openspy-flap rounded-[2px] p-1.5 text-[#d6d0c2] hover:text-[#f2ede0] cursor-pointer"
                 title="Forward 0.1s"
               >
                 <SkipForward className="h-3.5 w-3.5" />
               </button>
-              <span className="ml-1 text-[10px] font-mono text-slate-400">
+              <span className="ml-1 text-[10px] font-mono text-[#9a9486]">
                 {videoTime.toFixed(2)}s
               </span>
             </div>
@@ -465,7 +466,7 @@ export function DropConsole({
               type="button"
               onClick={lockVideoFrame}
               disabled={isScanning}
-              className="flex items-center gap-1.5 rounded-lg bg-cyan-400 px-3 py-1.5 text-xs font-semibold text-[#05070b] transition hover:bg-cyan-300 cursor-pointer disabled:opacity-50"
+              className="flex items-center gap-1.5 rounded-[2px] bg-[#f5b82e] px-3 py-1.5 text-[11px] font-mono font-semibold uppercase tracking-wider text-[#11100b] transition hover:bg-[#ffc745] cursor-pointer disabled:opacity-50"
             >
               <Camera className="h-3.5 w-3.5" />
               <span>Scan Frame</span>
@@ -477,7 +478,7 @@ export function DropConsole({
       {/* Processed Image Preview & Privacy Telemetry */}
       {previewDataUrl && (
         <div className="space-y-2.5">
-          <div className="relative overflow-hidden rounded-xl border border-slate-700/50 bg-[#05070b]">
+          <div className="relative overflow-hidden rounded-[3px] border border-[#2c2f36] bg-[#0a0b0d]">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={previewDataUrl}
@@ -488,7 +489,7 @@ export function DropConsole({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="openspy-press rounded-md bg-[#090d14]/88 border border-slate-600/50 px-2.5 py-1.5 text-[11px] font-mono text-slate-200 hover:border-cyan-400/60 cursor-pointer"
+                className="openspy-press openspy-flap rounded-[2px] px-2.5 py-1 text-[11px] font-mono text-[#f2ede0] hover:border-[#f5b82e]/60 cursor-pointer"
               >
                 NEW
               </button>
@@ -499,7 +500,7 @@ export function DropConsole({
                   onClearMedia();
                 }}
                 aria-label="Clear media"
-                className="openspy-press flex h-7 w-7 items-center justify-center rounded-md bg-[#090d14]/88 border border-slate-600/50 text-slate-300 hover:text-white cursor-pointer"
+                className="openspy-press openspy-flap flex h-7 w-7 items-center justify-center rounded-[2px] text-[#d6d0c2] hover:text-[#f2ede0] cursor-pointer"
                 title="Clear"
               >
                 <X className="h-3.5 w-3.5" />
@@ -507,15 +508,15 @@ export function DropConsole({
             </div>
 
             {isScanning && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#05070b]/60 backdrop-blur-[2px]">
-                <div className="flex items-center gap-2 rounded-lg border border-cyan-400/40 bg-[#090d14]/95 px-3 py-1.5 text-xs font-mono text-cyan-300">
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#0c0d0f]/75">
+                <div className="openspy-flap flex items-center gap-2 rounded-[2px] border border-[#f5b82e]/60 px-3 py-1.5 text-[11px] font-mono uppercase tracking-wider text-[#f5b82e]">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>RECON IN PROGRESS</span>
+                  <span>FLIPPING BOARD...</span>
                 </div>
                 <button
                   type="button"
                   onClick={onCancelScan}
-                  className="openspy-press rounded-md border border-slate-600/60 bg-[#090d14]/90 px-3 py-1.5 text-[11px] font-mono text-slate-200 hover:border-rose-400/60 hover:text-rose-200 cursor-pointer"
+                  className="openspy-press openspy-flap rounded-[2px] px-3 py-1.5 text-[11px] font-mono uppercase text-[#f2ede0] hover:border-[#e0563c]/70 hover:text-[#e0563c] cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -527,20 +528,20 @@ export function DropConsole({
           {privacyReport && (
             <div className="flex flex-wrap gap-1.5">
               <span
-                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-mono ${
+                className={`openspy-flap inline-flex items-center gap-1 rounded-[2px] px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider ${
                   privacyReport.facesBlurred
-                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                    : "border-slate-700/70 bg-slate-900/70 text-slate-300"
+                    ? "border-[#63c77a]/50 text-[#63c77a]"
+                    : "text-[#d6d0c2]"
                 }`}
               >
                 <EyeOff className="h-3 w-3" />
                 {privacyReport.facesBlurred
-                  ? `Faces auto-blurred locally (${privacyReport.facesDetected})`
+                  ? `Faces blurred (${privacyReport.facesDetected})`
                   : privacyReport.faceDetectorAvailable
-                    ? "Local privacy check · 0 faces"
-                    : "Local privacy sanitizer ready"}
+                    ? "Privacy check · 0 faces"
+                    : "Privacy sanitizer ready"}
               </span>
-              <span className="inline-flex items-center gap-1 rounded-md border border-slate-700/70 bg-slate-900/70 px-2 py-0.5 text-[11px] font-mono text-slate-300">
+              <span className="openspy-flap inline-flex items-center gap-1 rounded-[2px] px-2 py-0.5 text-[10px] font-mono text-[#9a9486]">
                 {Math.round(privacyReport.payloadBytes / 1024)} KB JPEG
               </span>
             </div>
@@ -548,16 +549,16 @@ export function DropConsole({
 
           {/* Zero-cost local match: EXIF GPS or on-device sign reading */}
           {localMatchSource && (
-            <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3 space-y-2">
-              <div className="flex items-center justify-between text-[11px] font-mono text-emerald-300">
+            <div className="rounded-[3px] border border-[#63c77a]/45 bg-[#63c77a]/10 p-3 space-y-2">
+              <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-[#63c77a]">
                 <span className="flex items-center gap-1.5">
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   {localMatchSource === "exif"
-                    ? "EXIF GPS DETECTED · ZERO API COST"
+                    ? "EXIF GPS · ZERO API COST"
                     : "SIGN MATCH · ZERO API COST"}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-300 leading-relaxed">
+              <p className="text-[11px] text-[#d6d0c2] leading-relaxed">
                 {localMatchSource === "exif"
                   ? `Exact coordinates extracted directly from photo metadata in your browser.${
                       exifMeta?.cameraModel ? ` (${exifMeta.cameraModel})` : ""
@@ -569,7 +570,7 @@ export function DropConsole({
                   type="button"
                   onClick={onRunAiVisual}
                   disabled={isScanning || aiAvailability === "unavailable"}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-400/40 bg-[#090d14]/80 px-3 py-1.5 text-[11px] font-mono text-emerald-200 transition hover:bg-emerald-500/15 cursor-pointer disabled:opacity-50"
+                  className="openspy-flap flex w-full items-center justify-center gap-1.5 rounded-[2px] border-[#63c77a]/45 px-3 py-1.5 text-[11px] font-mono uppercase tracking-wider text-[#63c77a] transition hover:border-[#63c77a] cursor-pointer disabled:opacity-50"
                 >
                   <ScanSearch className="h-3.5 w-3.5" />
                   <span>
@@ -588,22 +589,22 @@ export function DropConsole({
 
       {/* Live Streaming Recon Telemetry */}
       {steps.length > 0 && (
-        <div className="rounded-xl border border-slate-800 bg-[#06090f]/90 p-3 space-y-2">
-          <div className="flex items-center justify-between text-[11px] font-mono text-cyan-300 tracking-wider">
-            <span>LIVE RECON TELEMETRY</span>
+        <div className="rounded-[3px] border border-[#2c2f36] bg-[#0a0b0d] p-2.5 space-y-2">
+          <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.16em] text-[#f5b82e]">
+            <span>BOARD TELEMETRY</span>
             {isScanning && <Loader2 className="h-3 w-3 animate-spin" />}
           </div>
           <div className="space-y-1.5 max-h-44 overflow-y-auto openspy-scroll pr-1">
             {steps.map((s, idx) => (
               <div
                 key={`${s.step}-${idx}`}
-                className="rounded-lg border border-slate-800/80 bg-[#0b1018]/90 px-2.5 py-1.5"
+                className="openspy-flap rounded-[2px] px-2.5 py-1.5"
               >
-                <div className="text-[11px] font-mono text-cyan-300">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-[#f5b82e]">
                   {s.step}
                 </div>
                 {s.detail && (
-                  <div className="text-xs text-slate-300 leading-snug mt-0.5">
+                  <div className="text-[11px] text-[#d6d0c2] leading-snug mt-0.5">
                     {s.detail}
                   </div>
                 )}
@@ -615,9 +616,9 @@ export function DropConsole({
 
       {/* HTTP 402 Compliance Banner: ONLY error.message + error.top_up_url */}
       {paymentRequired && (
-        <div className="rounded-xl border border-amber-500/45 bg-amber-500/10 p-3.5 space-y-2.5">
-          <div className="flex items-start gap-2 text-xs text-amber-200">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300 mt-0.5" />
+        <div className="rounded-[3px] border border-[#f5b82e]/55 bg-[#f5b82e]/10 p-3 space-y-2.5">
+          <div className="flex items-start gap-2 text-xs text-[#f2ede0]">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-[#f5b82e] mt-0.5" />
             <p className="leading-relaxed">{paymentRequired.message}</p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -626,7 +627,7 @@ export function DropConsole({
                 href={paymentRequired.top_up_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="openspy-press inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-semibold text-[#05070b] transition hover:bg-amber-300"
+                className="openspy-press inline-flex items-center gap-1.5 rounded-[2px] bg-[#f5b82e] px-3 py-1.5 text-[11px] font-mono font-semibold uppercase tracking-wider text-[#11100b] transition hover:bg-[#ffc745]"
               >
                 <span>Get a plan / Top up</span>
                 <ExternalLink className="h-3.5 w-3.5" />
@@ -635,7 +636,7 @@ export function DropConsole({
             <button
               type="button"
               onClick={onOpenSettings}
-              className="openspy-press inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#090d14] px-3 py-1.5 text-xs text-slate-200 hover:border-slate-500 cursor-pointer"
+              className="openspy-press openspy-flap inline-flex items-center gap-1.5 rounded-[2px] px-3 py-1.5 text-[11px] font-mono text-[#f2ede0] hover:border-[#f5b82e]/60 cursor-pointer"
             >
               <KeyRound className="h-3.5 w-3.5" />
               <span>Use my own key</span>
@@ -646,7 +647,7 @@ export function DropConsole({
 
       {/* Generic Error / Drop Validation Banner */}
       {(errorMsg || dropError) && (
-        <div className="flex items-start justify-between gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200 leading-relaxed">
+        <div className="flex items-start justify-between gap-2 rounded-[3px] border border-[#e0563c]/55 bg-[#e0563c]/12 p-3 text-[11px] text-[#f2ede0] leading-relaxed">
           <span>{errorMsg || dropError}</span>
           <button
             type="button"
@@ -655,7 +656,7 @@ export function DropConsole({
               if (errorMsg) onDismissError();
             }}
             aria-label="Dismiss error"
-            className="openspy-press flex h-7 w-7 shrink-0 items-center justify-center rounded text-rose-300 hover:text-white cursor-pointer"
+            className="openspy-press flex h-7 w-7 shrink-0 items-center justify-center rounded-[2px] text-[#e0563c] hover:text-[#f2ede0] cursor-pointer"
           >
             <X className="h-3.5 w-3.5" />
           </button>

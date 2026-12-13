@@ -55,17 +55,17 @@ export function ClueDeductionPanel({
 
   if (result.status === "refused_private") {
     return (
-      <aside className="pointer-events-auto w-full md:w-[24.5rem] md:max-w-[calc(100vw-1.5rem)] md:openspy-glass md:rounded-2xl md:border md:border-rose-500/40 px-3.5 pb-4 pt-1 md:p-5 space-y-3">
-        <div className="flex items-center gap-2 text-rose-300 font-mono text-xs">
+      <aside className="pointer-events-auto w-full md:w-[24.5rem] md:max-w-[calc(100vw-1.5rem)] md:self-end md:openspy-glass md:rounded-[4px] md:border md:border-[#e0563c]/60 px-3.5 pb-4 pt-1 md:p-4 space-y-2.5">
+        <div className="flex items-center gap-2 text-[#e0563c] font-mono text-[11px] uppercase tracking-wider">
           <ShieldAlert className="h-4 w-4 shrink-0" />
-          <span>ANTI-DOXXING GUARDRAIL ACTIVE</span>
+          <span>BOARD LOCKED · PRIVATE INTERIOR</span>
         </div>
-        <h3 className="text-base font-semibold text-slate-100">
+        <h3 className="text-[13px] font-mono uppercase tracking-wider text-[#f2ede0]">
           Private Interior Refused
         </h3>
-        <p className="text-xs text-slate-300 leading-relaxed">
+        <p className="text-xs text-[#d6d0c2] leading-relaxed">
           {result.refusal_reason ||
-            "OpenSpy is strictly engineered to identify public places, landmarks, storefronts, cafés, and outdoor travel spots — never private residential interiors or personal documents."}
+            "OpenSpy only identifies public places, landmarks, storefronts, cafés, and outdoor travel spots, never private residential interiors or personal documents."}
         </p>
       </aside>
     );
@@ -91,20 +91,20 @@ export function ClueDeductionPanel({
             ? "VERIFIED PIN · EXIF GPS"
             : "VERIFIED PIN · <100M",
         badgeClass:
-          "border-emerald-500/40 bg-emerald-500/12 text-emerald-300",
+          "border-[#63c77a]/55 bg-[#63c77a]/10 text-[#63c77a]",
         Icon: MapPin,
       };
     }
     if (result.confidence_tier === "neighborhood_radius") {
       return {
-        label: `NEIGHBORHOOD RADAR · ${formatRadius(result.radius_meters)}`,
-        badgeClass: "border-cyan-500/40 bg-cyan-500/12 text-cyan-300",
+        label: `NEIGHBORHOOD · ${formatRadius(result.radius_meters)}`,
+        badgeClass: "border-[#f2ede0]/45 bg-[#f2ede0]/10 text-[#f2ede0]",
         Icon: Radar,
       };
     }
     return {
-      label: "REGIONAL CANDIDATES · TOP 3",
-      badgeClass: "border-amber-500/40 bg-amber-500/12 text-amber-300",
+      label: "CANDIDATES · TOP 3",
+      badgeClass: "border-[#f5b82e]/55 bg-[#f5b82e]/12 text-[#f5b82e]",
       Icon: Globe,
     };
   })();
@@ -125,11 +125,12 @@ export function ClueDeductionPanel({
   };
 
   return (
-    <aside className="pointer-events-auto flex flex-col gap-3 w-full md:w-[24.5rem] md:max-w-[calc(100vw-1.5rem)] md:max-h-[calc(100vh-5.5rem)] md:overflow-y-auto openspy-scroll md:openspy-scroll-fade md:openspy-glass md:rounded-2xl md:border md:border-slate-700/40 px-3.5 pt-1 pb-5 md:p-4">
+    <aside className="pointer-events-auto flex flex-col gap-3 w-full md:w-[24.5rem] md:max-w-[calc(100vw-1.5rem)] md:max-h-[calc(100vh-5.5rem)] md:self-end md:overflow-y-auto openspy-scroll md:openspy-scroll-fade md:openspy-glass md:rounded-[4px] md:border md:border-[#2c2f36] px-3.5 pt-1 pb-5 md:p-4">
+      <div className="hidden md:block -mx-4 -mt-4 mb-0.5 h-1.5 openspy-diagonal-rail border-b border-[#2c2f36]" />
       {/* Confidence Header */}
       <div className="flex items-center justify-between gap-2">
         <span
-          className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-mono tracking-wide ${tierMeta.badgeClass}`}
+          className={`inline-flex items-center gap-1.5 rounded-[2px] border px-2 py-1 text-[10px] font-mono uppercase tracking-wider ${tierMeta.badgeClass}`}
         >
           <TierIcon className="h-3 w-3" />
           {tierMeta.label}
@@ -137,23 +138,26 @@ export function ClueDeductionPanel({
 
         <div className="flex items-center gap-1.5">
           {result.osm_verified && (
-            <span className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900/90 px-1.5 py-0.5 text-[11px] font-mono text-slate-300">
-              <ShieldCheck className="h-3 w-3 text-emerald-400" />
+            <span className="openspy-flap inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 text-[10px] font-mono text-[#63c77a]">
+              <ShieldCheck className="h-3 w-3" />
               OSM
             </span>
           )}
-          <span className="rounded border border-slate-800 bg-[#06080c] px-1.5 py-0.5 text-[11px] font-mono text-slate-400">
+          <span className="openspy-flap rounded-[2px] px-1.5 py-0.5 text-[10px] font-mono text-[#9a9486]">
             {result.model_used}
           </span>
         </div>
       </div>
 
-      {/* Location Title & Coordinates */}
-      <div>
-        <h2 className="text-lg font-semibold tracking-tight text-slate-100 leading-snug">
+      {/* Location Destination Flap */}
+      <div className="openspy-flap rounded-[2px] px-3 py-2.5">
+        <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-[#9a9486]">
+          DESTINATION
+        </div>
+        <h2 className="mt-0.5 text-[13px] font-mono font-semibold uppercase tracking-wider text-[#f2ede0] leading-snug">
           {activeCand ? activeCand.name : result.spot_name}
         </h2>
-        <p className="text-xs text-slate-400 mt-0.5">
+        <p className="text-[11px] text-[#9a9486] mt-0.5">
           {activeCand
             ? [activeCand.city, activeCand.region, activeCand.country]
                 .filter(Boolean)
@@ -165,27 +169,27 @@ export function ClueDeductionPanel({
       </div>
 
       {/* Coordinates Telemetry Box */}
-      <div className="rounded-xl border border-slate-800 bg-[#06090f] p-3 flex items-center justify-between gap-2">
+      <div className="rounded-[3px] border border-[#2c2f36] bg-[#0a0b0d] px-3 py-2.5 flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <div className="text-xs font-mono text-cyan-300 truncate">
+          <div className="text-xs font-mono text-[#f5b82e] truncate">
             {formatCoordinates(targetLat, targetLng)}
           </div>
-          <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+          <div className="text-[10px] font-mono text-[#9a9486] mt-0.5">
             {formatDms(targetLat, targetLng)}
           </div>
         </div>
         <button
           type="button"
           onClick={handleCopyCoords}
-          className="openspy-press inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] font-mono text-slate-200 transition hover:border-cyan-400/50 cursor-pointer"
+          className="openspy-press openspy-flap inline-flex shrink-0 items-center gap-1 rounded-[2px] px-2.5 py-1.5 text-[10px] font-mono uppercase tracking-wider text-[#f2ede0] transition hover:border-[#f5b82e]/60 cursor-pointer"
         >
           {copyState === "copied" ? (
             <>
-              <Check className="h-3 w-3 text-emerald-400" />
-              <span className="text-emerald-300">COPIED</span>
+              <Check className="h-3 w-3 text-[#63c77a]" />
+              <span className="text-[#63c77a]">COPIED</span>
             </>
           ) : copyState === "failed" ? (
-            <span className="text-rose-300">FAILED</span>
+            <span className="text-[#e0563c]">FAILED</span>
           ) : (
             <>
               <Copy className="h-3 w-3" />
@@ -201,7 +205,7 @@ export function ClueDeductionPanel({
           href={streetViewUrl(targetLat, targetLng)}
           target="_blank"
           rel="noopener noreferrer"
-          className="openspy-press flex items-center justify-center gap-1 rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-2 py-2 text-[11px] font-medium text-cyan-200 transition hover:bg-cyan-500/20"
+          className="openspy-press openspy-flap flex items-center justify-center gap-1 rounded-[2px] border-[#f5b82e]/45 px-2 py-2 text-[10px] font-mono uppercase tracking-wider text-[#f5b82e] transition hover:border-[#f5b82e]"
         >
           <Navigation className="h-3 w-3 shrink-0" />
           <span className="truncate">Street View</span>
@@ -210,7 +214,7 @@ export function ClueDeductionPanel({
           href={appleMapsUrl(targetLat, targetLng, targetLabel)}
           target="_blank"
           rel="noopener noreferrer"
-          className="openspy-press flex items-center justify-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/75 px-2 py-2 text-[11px] font-medium text-slate-200 transition hover:border-slate-500"
+          className="openspy-press openspy-flap flex items-center justify-center gap-1 rounded-[2px] px-2 py-2 text-[10px] font-mono uppercase tracking-wider text-[#d6d0c2] transition hover:border-[#f2ede0]/45"
         >
           <Compass className="h-3 w-3 shrink-0" />
           <span className="truncate">Apple Maps</span>
@@ -219,36 +223,36 @@ export function ClueDeductionPanel({
           href={googleMapsUrl(targetLat, targetLng)}
           target="_blank"
           rel="noopener noreferrer"
-          className="openspy-press flex items-center justify-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/75 px-2 py-2 text-[11px] font-medium text-slate-200 transition hover:border-slate-500"
+          className="openspy-press openspy-flap flex items-center justify-center gap-1 rounded-[2px] px-2 py-2 text-[10px] font-mono uppercase tracking-wider text-[#d6d0c2] transition hover:border-[#f2ede0]/45"
         >
           <ExternalLink className="h-3 w-3 shrink-0" />
           <span className="truncate">Google Maps</span>
         </a>
       </div>
 
-      {/* Export Spot Card (9:16) & Deep Recon Escalation */}
+      {/* Export Stamped Ticket (9:16) & Deep Recon Escalation */}
       <div className="space-y-2">
         <button
           type="button"
           onClick={onExportCard}
           disabled={exportingCard}
-          className="openspy-press flex w-full items-center justify-center gap-2 rounded-xl border border-slate-600/60 bg-slate-100 px-3.5 py-2 text-xs font-semibold text-[#05070b] transition hover:bg-white cursor-pointer disabled:opacity-50"
+          className="openspy-press flex w-full items-center justify-center gap-2 rounded-[2px] border border-[#d6ccb4] bg-[#ece4d2] px-3.5 py-2 text-[11px] font-mono font-bold uppercase tracking-wider text-[#141413] transition hover:bg-[#f6efe0] cursor-pointer disabled:opacity-50"
         >
           <Download className="h-3.5 w-3.5" />
           <span>
-            {exportingCard ? "Rendering 9:16 Card..." : "Export Spot Card (9:16)"}
+            {exportingCard ? "Stamping Ticket..." : "Print Spot Ticket (9:16)"}
           </span>
         </button>
 
         {exportError && (
-          <div className="flex items-start justify-between gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-2 text-xs text-rose-200">
+          <div className="flex items-start justify-between gap-2 rounded-[3px] border border-[#e0563c]/55 bg-[#e0563c]/12 px-2.5 py-2 text-xs text-[#f2ede0]">
             <span>{exportError}</span>
             {onDismissExportError && (
               <button
                 type="button"
                 onClick={onDismissExportError}
                 aria-label="Dismiss export error"
-                className="openspy-press flex h-7 w-7 shrink-0 items-center justify-center rounded text-rose-300 hover:text-white cursor-pointer"
+                className="openspy-press flex h-7 w-7 shrink-0 items-center justify-center rounded-[2px] text-[#e0563c] hover:text-[#f2ede0] cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -260,7 +264,7 @@ export function ClueDeductionPanel({
           <button
             type="button"
             onClick={onRerunDeep}
-            className="openspy-press flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3.5 py-2 text-xs font-mono text-amber-200 transition hover:bg-amber-500/20 cursor-pointer"
+            className="openspy-press openspy-flap flex w-full items-center justify-center gap-1.5 rounded-[2px] border-[#f5b82e]/50 px-3.5 py-2 text-[11px] font-mono uppercase tracking-wider text-[#f5b82e] transition hover:border-[#f5b82e] cursor-pointer"
           >
             <Sparkles className="h-3.5 w-3.5" />
             <span>Re-run in Deep Recon</span>
@@ -272,8 +276,8 @@ export function ClueDeductionPanel({
       {result.confidence_tier === "regional_candidates" &&
         result.candidates.length > 0 && (
           <div className="space-y-2">
-            <div className="text-[11px] font-mono text-amber-300 tracking-wider">
-              TOP 3 REGIONAL CANDIDATES (CLICK TO FLY)
+            <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-[#f5b82e]">
+              TOP 3 CANDIDATES (CLICK TO FLY)
             </div>
             <div className="space-y-1.5">
               {result.candidates.map((cand) => {
@@ -285,30 +289,30 @@ export function ClueDeductionPanel({
                     key={cand.rank}
                     type="button"
                     onClick={() => onSelectCandidate(cand)}
-                    className={`openspy-press w-full text-left rounded-xl border p-2.5 transition cursor-pointer ${
+                    className={`openspy-press w-full text-left rounded-[2px] border p-2.5 transition cursor-pointer ${
                       selected
-                        ? "border-amber-400/60 bg-amber-500/12"
-                        : "border-slate-800 bg-[#06090f]/80 hover:border-slate-700"
+                        ? "border-[#f5b82e] bg-[#f5b82e]/12"
+                        : "openspy-flap hover:border-[#f5b82e]/45"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-slate-100">
-                        <span className="font-mono text-amber-300 mr-1.5">
+                      <span className="text-xs font-mono uppercase text-[#f2ede0]">
+                        <span className="text-[#f5b82e] mr-1.5">
                           #{cand.rank}
                         </span>
                         {cand.name}
                       </span>
-                      <span className="font-mono text-xs font-semibold text-amber-300">
+                      <span className="font-mono text-xs font-semibold text-[#f5b82e]">
                         {cand.probability_percent}%
                       </span>
                     </div>
-                    <div className="mt-1 h-1 w-full rounded-full bg-slate-800 overflow-hidden">
+                    <div className="mt-1 h-1 w-full bg-[#0a0b0d] overflow-hidden">
                       <div
-                        className="h-full bg-amber-400"
+                        className="h-full bg-[#f5b82e]"
                         style={{ width: `${cand.probability_percent}%` }}
                       />
                     </div>
-                    <p className="mt-1.5 text-[11px] text-slate-400 leading-snug">
+                    <p className="mt-1.5 text-[11px] text-[#9a9486] leading-snug">
                       {cand.reasoning}
                     </p>
                   </button>
@@ -319,11 +323,11 @@ export function ClueDeductionPanel({
         )}
 
       {/* Clue Deduction Card */}
-      <div className="rounded-xl border border-slate-800 bg-[#06090f]/90 p-3 space-y-2.5">
-        <div className="text-[11px] font-mono text-slate-400 tracking-wider">
-          CLUE DEDUCTION BREAKDOWN
+      <div className="rounded-[3px] border border-[#2c2f36] bg-[#0a0b0d] p-3 space-y-2.5">
+        <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-[#9a9486]">
+          CLUE REGISTER
         </div>
-        <p className="text-xs text-slate-300 leading-relaxed">
+        <p className="text-xs text-[#d6d0c2] leading-relaxed">
           {result.deduction_summary}
         </p>
 
@@ -332,28 +336,28 @@ export function ClueDeductionPanel({
             {result.clues.map((clue, idx) => (
               <div
                 key={`${clue.category}-${idx}`}
-                className="rounded-lg border border-slate-800/90 bg-[#0b1018] p-2.5 space-y-1"
+                className="openspy-flap rounded-[2px] p-2.5 space-y-1"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-mono text-cyan-300 uppercase">
+                  <span className="text-[10px] font-mono text-[#f5b82e] uppercase tracking-wider">
                     {clue.category}
                   </span>
                   <span
-                    className={`text-[11px] font-mono uppercase px-1.5 py-0.5 rounded ${
+                    className={`text-[10px] font-mono uppercase px-1.5 py-0.5 rounded-[2px] ${
                       clue.confidence === "high"
-                        ? "bg-emerald-500/15 text-emerald-300"
+                        ? "bg-[#63c77a]/15 text-[#63c77a]"
                         : clue.confidence === "medium"
-                          ? "bg-cyan-500/15 text-cyan-300"
-                          : "bg-slate-800 text-slate-400"
+                          ? "bg-[#f5b82e]/15 text-[#f5b82e]"
+                          : "bg-[#24262b] text-[#9a9486]"
                     }`}
                   >
                     {clue.confidence}
                   </span>
                 </div>
-                <p className="text-xs text-slate-200 leading-snug">
+                <p className="text-xs text-[#f2ede0] leading-snug">
                   {clue.observation}
                 </p>
-                <p className="text-[11px] text-slate-400 leading-snug">
+                <p className="text-[11px] text-[#9a9486] leading-snug">
                   → {clue.geographic_signal}
                 </p>
               </div>
@@ -364,8 +368,8 @@ export function ClueDeductionPanel({
 
       {/* Live Web Grounding Citations */}
       {result.search_sources.length > 0 && (
-        <div className="rounded-xl border border-slate-800 bg-[#06090f]/90 p-3 space-y-2">
-          <div className="text-[11px] font-mono text-slate-400 tracking-wider">
+        <div className="rounded-[3px] border border-[#2c2f36] bg-[#0a0b0d] p-3 space-y-2">
+          <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-[#9a9486]">
             VERIFIED VIA PUBLIK SEARCH
           </div>
           <div className="space-y-1.5">
@@ -375,18 +379,18 @@ export function ClueDeductionPanel({
                 href={src.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="openspy-press block rounded-lg border border-slate-800/80 bg-[#0b1018] p-2 transition hover:border-cyan-500/40"
+                className="openspy-press openspy-flap block rounded-[2px] p-2 transition hover:border-[#f5b82e]/50"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-medium text-cyan-200 truncate">
+                  <span className="text-[11px] font-medium text-[#f5b82e] truncate">
                     {src.title}
                   </span>
-                  <span className="text-[11px] font-mono text-slate-400 shrink-0">
+                  <span className="text-[10px] font-mono text-[#9a9486] shrink-0">
                     {src.site}
                   </span>
                 </div>
                 {src.snippet && (
-                  <p className="mt-0.5 text-[11px] text-slate-400 line-clamp-2">
+                  <p className="mt-0.5 text-[11px] text-[#9a9486] line-clamp-2">
                     {src.snippet}
                   </p>
                 )}

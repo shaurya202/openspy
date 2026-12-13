@@ -1,33 +1,24 @@
 # OpenSpy
 
-**Free Open-Source Alternative to GeoSpy** — an **Anti-Gatekeeping Travel, Landmark & Public Spot Finder** powered by **on-device EXIF + OCR**, **OpenStreetMap**, **MapLibre GL JS v5 (3D Satellite Globe)**, and optional **Publik AI**.
+OpenSpy is an open-source travel, landmark, and public spot locator built with on-device EXIF and OCR, OpenStreetMap, MapLibre GL JS v5 (3D Satellite Globe), and optional Publik AI.
 
-Drop any screenshot, travel photo, clipboard paste (`⌘V`/`Ctrl+V`), or `.mp4`/`.mov` clip frame to pinpoint where it was filmed. EXIF GPS and on-device sign reading need no account and no API key; AI visual recon is an optional escalation.
+Drop a screenshot, travel photo, clipboard paste (`⌘V`/`Ctrl+V`), or `.mp4`/`.mov` clip frame to find where it was filmed. EXIF GPS and on-device sign reading need no account and no API key; AI visual recon is an optional escalation.
 
-## Architecture Highlights
+## How it works
 
-- **Deterministic-First Pipeline (`src/lib/ocr.ts`, `src/lib/deterministic-engine.ts`, `/api/ground`):**
-  - On-device Tesseract OCR reads storefront and street signage in the browser; the image never leaves the device for this step.
-  - Recognized lines are ranked (generic words like `PHARMACY` or `OPEN` are dropped) and grounded against Photon / OpenStreetMap Nominatim.
-  - Coordinates come from OSM, never from a language model. A single-word sign or a country/state centroid can never produce a street-level pin.
-- **Publik AI Compliance (`src/lib/publik.ts`, `src/instrumentation.ts`):**
-  - `Sign in with publik` is an on-demand, dismissible modal (`ensureSignedIn`) used only when AI recon is requested; `app_opened` / `active_session` telemetry still posts via `POST /api/v1/telemetry`.
-  - Serverless-safe per-visitor `publik_cred` HttpOnly cookie storage (never caches visitor keys in module scope or `/tmp`).
-  - Settings custom API key (`openspy_own_cred`) overrides `PUBLIK_API_KEY`; `PUBLIK_API_KEY` acts strictly as fallback.
-  - Surfaces HTTP `402` using only `error.message` and `error.top_up_url`, and displays wallet usage strictly as percentages (`used_percent` / `prepaid_remaining_percent`).
-- **Client-Side Anti-Doxxing & Privacy Pipeline (`src/lib/privacy-pipeline.ts`):**
-  - Instant browser-side EXIF GPS check (`exifr`) — flies the 3D globe immediately at zero API cost when GPS metadata is present.
-  - Browser-side face detection (`@mediapipe/tasks-vision`) blurs detected faces locally on `<canvas>` before any image leaves the device.
-  - Compresses images to `<= 1568px` longest edge (`JPEG 0.84`, `< 350 KB`) to stay safely under Publik's 4 MB body limit.
-  - System prompt strictly refuses private residential interiors and personal documents.
-- **Optional 3-Pass AI Escalation (`src/lib/geo-engine.ts`, `/api/locate`):**
-  - **Quick Recon** (`publik-balanced` + 1 search) & **Deep Recon** (`publik-smart` + up to 2 searches, automatic fallback to `publik-balanced`).
-  - OCR sign lines are passed into the vision prompt and prioritized for OSM grounding; live grounding uses `POST /api/v1/search` and OpenStreetMap Nominatim / Overpass.
-  - A `verified_pin` is downgraded whenever the referenced OSM place is only a country/state centroid or no POI was verified.
-  - Honest 3-tier confidence output: `verified_pin` (`<100m`), `neighborhood_radius` (`2–15 km` radar circle), or `regional_candidates` (Top 3 pins + probability % + Clue Deduction Card).
-- **Zero-Cost 3D Globe & Export (`src/components/GlobeMap.tsx`, `SpotCardExporter.tsx`):**
-  - MapLibre GL JS v5 `globe` projection with ArcGIS World Imagery + OpenFreeMap vector labels & 3D buildings.
-  - 1-click Google Street View, Apple Maps, Google Maps, IndexedDB local history, and 9:16 Spot Card PNG export (`html2canvas-pro`).
+Before any image leaves your browser, `src/lib/privacy-pipeline.ts` checks EXIF GPS with `exifr` and flies the 3D globe immediately at zero API cost when GPS metadata is present. `@mediapipe/tasks-vision` detects and blurs faces locally on a `<canvas>`, then compresses images to `<= 1568px` on the longest edge (`JPEG 0.84`, `< 350 KB`) to stay under Publik's 4 MB body limit.
+
+For images without GPS metadata, `src/lib/ocr.ts`, `src/lib/deterministic-engine.ts`, and `/api/ground` run Tesseract OCR in the browser so the image stays on the device. Recognized lines are ranked (generic words like `PHARMACY` or `OPEN` are dropped) and matched against Photon and OpenStreetMap Nominatim. Coordinates come from OSM, never from a language model, and a single-word sign or a country/state centroid can never produce a street-level pin.
+
+When local clues are not enough, `src/lib/geo-engine.ts` and `/api/locate` offer two optional 3-pass AI modes: Quick Recon (`publik-balanced` plus 1 search) and Deep Recon (`publik-smart` plus up to 2 searches, with automatic fallback to `publik-balanced`). OCR sign lines go into the vision prompt and are prioritized for OSM grounding via `POST /api/v1/search` and OpenStreetMap Nominatim / Overpass. A `verified_pin` is downgraded whenever the referenced OSM place is only a country/state centroid or no POI was verified.
+
+Results return in 3 tiers: `verified_pin` (`<100m`), `neighborhood_radius` (`2 to 15 km` radar circle), or `regional_candidates` (Top 3 pins with probability percentages and clue notes). The prompt refuses private residential interiors and personal documents.
+
+`src/components/GlobeMap.tsx` renders a MapLibre GL JS v5 `globe` projection using ArcGIS World Imagery and OpenFreeMap vector labels and 3D buildings, paired with 1-click links to Google Street View, Apple Maps, and Google Maps, IndexedDB local history, and 9:16 Spot Ticket PNG export (`SpotCardExporter.tsx` via `html2canvas-pro`).
+
+## Publik integration
+
+In `src/lib/publik.ts` and `src/instrumentation.ts`, `Sign in with publik` (`ensureSignedIn`) opens on demand when AI recon or settings are requested, and `app_opened` / `active_session` telemetry posts via `POST /api/v1/telemetry`. Per-visitor `publik_cred` values live in HttpOnly cookies and are never cached in module scope or `/tmp`. A custom Settings key (`openspy_own_cred`) overrides `PUBLIK_API_KEY`, which acts strictly as a fallback. HTTP `402` responses surface only `error.message` and `error.top_up_url`, and wallet usage renders strictly as percentages (`used_percent` or `prepaid_remaining_percent`).
 
 ## Development
 

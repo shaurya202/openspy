@@ -135,7 +135,7 @@ export async function POST(req: NextRequest) {
               status: "refused_private",
               refusal_reason:
                 extraction.refusal_reason ||
-                "OpenSpy is built strictly for public places, landmarks, and travel spots — never private residential interiors or personal documents.",
+                "OpenSpy only checks public places, landmarks, and travel spots, never private residential interiors or personal documents.",
               confidence_tier: "regional_candidates",
               spot_name: "Private Interior Guardrail Triggered",
               city: "",

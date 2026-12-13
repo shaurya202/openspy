@@ -53,10 +53,10 @@ export function SpotCardTemplate({
 
   const tierColor =
     result.confidence_tier === "verified_pin"
-      ? "#10b981"
+      ? "#63c77a"
       : result.confidence_tier === "neighborhood_radius"
-        ? "#22d3ee"
-        : "#f59e0b";
+        ? "#f2ede0"
+        : "#f5b82e";
 
   const topClues = result.clues.slice(0, 3);
 
@@ -75,51 +75,61 @@ export function SpotCardTemplate({
         style={{
           width: "540px",
           height: "960px",
-          backgroundColor: "#06080c",
-          color: "#e6edf3",
-          padding: "28px",
+          backgroundColor: "#ece4d2",
+          color: "#141413",
+          padding: "24px",
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          fontFamily: "system-ui, -apple-system, sans-serif",
-          border: "1px solid rgba(148, 163, 184, 0.22)",
+          fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+          border: "2px solid #141413",
         }}
       >
-        {/* Header */}
+        {/* Top Solari Split-Flap Header Band */}
         <div>
           <div
             style={{
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
-              marginBottom: "16px",
+              backgroundColor: "#141517",
+              color: "#f2ede0",
+              padding: "14px 16px",
+              marginBottom: "18px",
+              borderBottom: "3px solid #f5b82e",
             }}
           >
             <div>
               <div
                 style={{
-                  fontSize: "14px",
+                  fontSize: "13px",
                   fontWeight: 700,
-                  letterSpacing: "0.18em",
-                  color: "#f1f5f9",
+                  letterSpacing: "0.22em",
+                  color: "#f2ede0",
                 }}
               >
-                OPENSPY
+                OPENSPY // SPOT TICKET
               </div>
-              <div style={{ fontSize: "11px", color: "#94a3b8" }}>
-                ANTI-GATEKEEPING SPOT CARD
+              <div
+                style={{
+                  fontSize: "10px",
+                  letterSpacing: "0.14em",
+                  color: "#9a9486",
+                  marginTop: "2px",
+                }}
+              >
+                PUBLIC PLACE ARRIVAL STUB
               </div>
             </div>
             <div
               style={{
                 border: `1px solid ${tierColor}`,
                 color: tierColor,
-                backgroundColor: "rgba(15, 23, 42, 0.9)",
-                borderRadius: "6px",
-                padding: "5px 10px",
+                backgroundColor: "#1e2024",
+                padding: "5px 9px",
                 fontSize: "10px",
                 fontWeight: 700,
-                letterSpacing: "0.06em",
+                letterSpacing: "0.08em",
               }}
             >
               {tierText}
@@ -137,11 +147,10 @@ export function SpotCardTemplate({
           >
             <div
               style={{
-                height: "250px",
-                borderRadius: "12px",
+                height: "244px",
                 overflow: "hidden",
-                border: "1px solid rgba(148, 163, 184, 0.22)",
-                backgroundColor: "#0b1018",
+                border: "1.5px solid #141413",
+                backgroundColor: "#141517",
               }}
             >
               {photoDataUrl && (
@@ -159,11 +168,10 @@ export function SpotCardTemplate({
             </div>
             <div
               style={{
-                height: "250px",
-                borderRadius: "12px",
+                height: "244px",
                 overflow: "hidden",
-                border: "1px solid rgba(34, 211, 238, 0.3)",
-                backgroundColor: "#04060a",
+                border: "1.5px solid #141413",
+                backgroundColor: "#0c0d0f",
               }}
             >
               {mapSnapshotDataUrl && (
@@ -181,31 +189,49 @@ export function SpotCardTemplate({
             </div>
           </div>
 
-          {/* Spot Title & Coordinates */}
+          {/* Perforated Ticket Tear Line */}
           <div
             style={{
-              borderRadius: "14px",
-              border: "1px solid rgba(148, 163, 184, 0.18)",
-              backgroundColor: "#0b1018",
-              padding: "16px",
+              borderTop: "2px dashed rgba(20, 20, 19, 0.35)",
+              marginBottom: "16px",
+            }}
+          />
+
+          {/* Destination & Stamped Coordinates */}
+          <div
+            style={{
+              border: "1.5px solid #141413",
+              backgroundColor: "#f5efe1",
+              padding: "14px 16px",
               marginBottom: "16px",
             }}
           >
             <div
               style={{
-                fontSize: "22px",
+                fontSize: "10px",
+                letterSpacing: "0.18em",
+                color: "#6b6559",
+                marginBottom: "4px",
+              }}
+            >
+              DESTINATION
+            </div>
+            <div
+              style={{
+                fontSize: "18px",
                 fontWeight: 700,
-                color: "#f8fafc",
-                lineHeight: 1.2,
+                color: "#141413",
+                lineHeight: 1.25,
+                textTransform: "uppercase",
               }}
             >
               {displayName}
             </div>
             <div
               style={{
-                fontSize: "13px",
-                color: "#94a3b8",
-                marginTop: "5px",
+                fontSize: "12px",
+                color: "#4a463d",
+                marginTop: "4px",
               }}
             >
               {displayLocation || "Public Geo Match"}
@@ -213,9 +239,13 @@ export function SpotCardTemplate({
             <div
               style={{
                 marginTop: "10px",
-                fontSize: "13px",
-                fontFamily: "monospace",
-                color: "#22d3ee",
+                display: "inline-block",
+                backgroundColor: "#141517",
+                color: "#f5b82e",
+                padding: "4px 8px",
+                fontSize: "12px",
+                fontWeight: 700,
+                letterSpacing: "0.08em",
               }}
             >
               {formatCoordinates(displayLat, displayLng)}
@@ -223,35 +253,35 @@ export function SpotCardTemplate({
           </div>
 
           {/* Top 3 Visual Clues */}
-          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
             <div
               style={{
-                fontSize: "11px",
+                fontSize: "10px",
                 fontWeight: 700,
-                letterSpacing: "0.1em",
-                color: "#94a3b8",
+                letterSpacing: "0.16em",
+                color: "#6b6559",
               }}
             >
-              TOP VISUAL CLUES
+              BOARD CLUES
             </div>
             {topClues.length > 0 ? (
               topClues.map((clue, idx) => (
                 <div
                   key={idx}
                   style={{
-                    borderRadius: "10px",
-                    border: "1px solid rgba(148, 163, 184, 0.15)",
-                    backgroundColor: "#0a0f17",
-                    padding: "10px 12px",
+                    border: "1px solid rgba(20, 20, 19, 0.25)",
+                    backgroundColor: "#f5efe1",
+                    padding: "9px 12px",
                   }}
                 >
                   <div
                     style={{
                       fontSize: "10px",
                       fontWeight: 700,
-                      color: "#22d3ee",
+                      color: "#9e2a1c",
                       textTransform: "uppercase",
-                      marginBottom: "3px",
+                      letterSpacing: "0.1em",
+                      marginBottom: "2px",
                     }}
                   >
                     {clue.category}
@@ -259,8 +289,9 @@ export function SpotCardTemplate({
                   <div
                     style={{
                       fontSize: "12px",
-                      color: "#e2e8f0",
+                      color: "#141413",
                       lineHeight: 1.35,
+                      fontFamily: "system-ui, -apple-system, sans-serif",
                     }}
                   >
                     {clue.observation}
@@ -270,13 +301,13 @@ export function SpotCardTemplate({
             ) : (
               <div
                 style={{
-                  borderRadius: "10px",
-                  border: "1px solid rgba(148, 163, 184, 0.15)",
-                  backgroundColor: "#0a0f17",
+                  border: "1px solid rgba(20, 20, 19, 0.25)",
+                  backgroundColor: "#f5efe1",
                   padding: "12px",
                   fontSize: "12px",
-                  color: "#cbd5e1",
+                  color: "#141413",
                   lineHeight: 1.4,
+                  fontFamily: "system-ui, -apple-system, sans-serif",
                 }}
               >
                 {result.deduction_summary}
@@ -291,19 +322,21 @@ export function SpotCardTemplate({
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            borderTop: "1px solid rgba(148, 163, 184, 0.16)",
-            paddingTop: "14px",
-            fontSize: "11px",
-            color: "#64748b",
+            borderTop: "2px solid #141413",
+            paddingTop: "12px",
+            fontSize: "10px",
+            letterSpacing: "0.12em",
+            textTransform: "uppercase",
+            color: "#4a463d",
           }}
         >
           <span>OpenSpy · Public Spaces Only</span>
           <span>
             {result.source === "ai_vision"
-              ? "AI vision + OSM"
+              ? "AI Vision + OSM"
               : result.source === "exif"
-                ? "On-device EXIF + OSM"
-                : "On-device OCR + OSM"}
+                ? "On-Device EXIF + OSM"
+                : "On-Device OCR + OSM"}
           </span>
         </div>
       </div>

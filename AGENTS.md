@@ -1,4 +1,4 @@
-# OpenSpy — Agent Guidelines
+# OpenSpy: Agent Guidelines
 
 ## publik API
 - Base URL: https://publikhq.com/api/v1 (OpenAI Chat Completions, Responses, Anthropic Messages)

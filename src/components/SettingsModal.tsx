@@ -199,14 +199,14 @@ export function SettingsModal({
         role="dialog"
         aria-modal="true"
         aria-label="Publik Account and Recon Settings"
-        className="openspy-modal-in openspy-modal w-full max-w-lg max-h-[90vh] overflow-y-auto openspy-scroll rounded-2xl border border-slate-700/50 p-6 space-y-5"
+        className="openspy-modal-in openspy-modal w-full max-w-lg max-h-[90vh] overflow-y-auto openspy-scroll rounded-[4px] border border-[#2c2f36] p-6 space-y-5"
       >
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-base font-semibold text-slate-100">
+            <h2 className="text-xs font-mono uppercase tracking-[0.16em] text-[#f2ede0]">
               Publik Account &amp; Recon Settings
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-[11px] text-[#9a9486] mt-0.5">
               Per-visitor credentials are stored safely in HttpOnly cookies.
             </p>
           </div>
@@ -214,22 +214,22 @@ export function SettingsModal({
             type="button"
             onClick={onClose}
             aria-label="Close settings"
-            className="rounded-lg border border-slate-800 p-1.5 text-slate-400 hover:text-white cursor-pointer"
+            className="openspy-flap rounded-[2px] p-1.5 text-[#9a9486] hover:text-[#f2ede0] cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Publik Wallet Usage Share (NO dollar/cent amounts) */}
-        <div className="rounded-xl border border-slate-800 bg-[#06090f] p-4 space-y-3">
+        <div className="rounded-[3px] border border-[#2c2f36] bg-[#0a0b0d] p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-mono text-cyan-300 tracking-wider">
+            <span className="text-[10px] font-mono uppercase tracking-[0.16em] text-[#f5b82e]">
               PUBLIK USAGE SHARE
             </span>
             <button
               type="button"
               onClick={refreshWallet}
-              className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-400 hover:text-slate-200 cursor-pointer"
+              className="inline-flex items-center gap-1 text-[11px] font-mono text-[#9a9486] hover:text-[#f2ede0] cursor-pointer"
             >
               <RefreshCw className="h-3 w-3" />
               Refresh
@@ -238,10 +238,10 @@ export function SettingsModal({
 
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div>
-              <div className="text-slate-500 text-[10px] font-mono">
+              <div className="text-[#9a9486] text-[10px] font-mono uppercase tracking-wider">
                 ACCOUNT
               </div>
-              <div className="text-slate-100 font-medium mt-0.5">
+              <div className="text-[#f2ede0] font-medium mt-0.5">
                 {wallet.handle
                   ? `@${wallet.handle}`
                   : wallet.hasCustomKey
@@ -250,8 +250,8 @@ export function SettingsModal({
               </div>
             </div>
             <div>
-              <div className="text-slate-500 text-[10px] font-mono">PLAN</div>
-              <div className="text-slate-100 font-medium mt-0.5">
+              <div className="text-[#9a9486] text-[10px] font-mono uppercase tracking-wider">PLAN</div>
+              <div className="text-[#f2ede0] font-medium mt-0.5">
                 {wallet.planLabel ||
                   (wallet.planKind === "pack" ? "Prepaid Pack" : "Standard")}
               </div>
@@ -260,13 +260,13 @@ export function SettingsModal({
 
           {typeof wallet.used_percent === "number" && (
             <div>
-              <div className="flex justify-between text-[11px] font-mono text-slate-300 mb-1">
+              <div className="flex justify-between text-[11px] font-mono text-[#d6d0c2] mb-1">
                 <span>Monthly / Trial Used</span>
                 <span>{wallet.used_percent.toFixed(1)}%</span>
               </div>
-              <div className="h-2 w-full rounded-full bg-slate-800 overflow-hidden">
+              <div className="h-2 w-full rounded-[1px] bg-[#1b1d22] overflow-hidden">
                 <div
-                  className="h-full bg-cyan-400"
+                  className="h-full bg-[#f5b82e]"
                   style={{ width: `${Math.min(100, wallet.used_percent)}%` }}
                 />
               </div>
@@ -275,13 +275,13 @@ export function SettingsModal({
 
           {typeof wallet.prepaid_remaining_percent === "number" && (
             <div>
-              <div className="flex justify-between text-[11px] font-mono text-slate-300 mb-1">
+              <div className="flex justify-between text-[11px] font-mono text-[#d6d0c2] mb-1">
                 <span>Prepaid Remaining</span>
                 <span>{wallet.prepaid_remaining_percent}%</span>
               </div>
-              <div className="h-2 w-full rounded-full bg-slate-800 overflow-hidden">
+              <div className="h-2 w-full rounded-[1px] bg-[#1b1d22] overflow-hidden">
                 <div
-                  className="h-full bg-emerald-400"
+                  className="h-full bg-[#63c77a]"
                   style={{
                     width: `${Math.min(100, wallet.prepaid_remaining_percent)}%`,
                   }}
@@ -291,16 +291,16 @@ export function SettingsModal({
           )}
 
           {usagePercent === null && (
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-[#9a9486]">
               Usage percentage will appear here when linked to an active Publik
               plan or prepaid pack.
             </p>
           )}
 
           {wallet.ai_providers.length > 0 && (
-            <div className="text-[10px] text-slate-400">
+            <div className="text-[10px] text-[#9a9486]">
               AI providers via Publik:{" "}
-              <span className="text-slate-300">
+              <span className="text-[#d6d0c2]">
                 {wallet.ai_providers.join(", ")}
               </span>
             </div>
@@ -311,7 +311,7 @@ export function SettingsModal({
               href={wallet.top_up_url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-cyan-300 hover:text-cyan-200"
+              className="inline-flex items-center gap-1.5 text-xs font-mono text-[#f5b82e] hover:text-[#ffc745]"
             >
               <span>Manage Publik Wallet &amp; Plan</span>
               <ExternalLink className="h-3.5 w-3.5" />
@@ -320,13 +320,13 @@ export function SettingsModal({
         </div>
 
         {/* Model Selection (Tiers + GET /api/v1/models for Publik, text input for custom providers) */}
-        <div className="rounded-xl border border-slate-800 bg-[#06090f] p-4 space-y-2">
+        <div className="rounded-[3px] border border-[#2c2f36] bg-[#0a0b0d] p-4 space-y-2">
           <div className="flex items-center justify-between">
-            <label className="text-[11px] font-mono text-slate-300">
+            <label className="text-[10px] font-mono uppercase tracking-[0.16em] text-[#d6d0c2]">
               VISION MODEL OVERRIDE
             </label>
             {loadingModels && baseURL.toLowerCase().includes("publikhq.com") && (
-              <span className="text-[10px] font-mono text-slate-500">
+              <span className="text-[10px] font-mono text-[#9a9486]">
                 Loading /models...
               </span>
             )}
@@ -336,7 +336,7 @@ export function SettingsModal({
               <select
                 value={selectedModel || ""}
                 onChange={(e) => onSelectModel(e.target.value || null)}
-                className="w-full rounded-lg border border-slate-700 bg-[#0b1018] px-3 py-2 text-xs font-mono text-slate-100 focus:border-cyan-400 focus:outline-none"
+                className="w-full rounded-[2px] border border-[#2c2f36] bg-[#16181c] px-3 py-2 text-xs font-mono text-[#f2ede0] focus:border-[#f5b82e] focus:outline-none"
               >
                 <option value="">
                   Auto by Recon Mode (publik-balanced / publik-smart)
@@ -347,7 +347,7 @@ export function SettingsModal({
                   </option>
                 ))}
               </select>
-              <p className="text-[10px] text-slate-500">
+              <p className="text-[10px] text-[#9a9486]">
                 Uses Publik tiers (publik-fast, publik-balanced, publik-smart)
                 or exact vendor/model IDs returned by GET /api/v1/models.
               </p>
@@ -359,9 +359,9 @@ export function SettingsModal({
                 value={selectedModel || ""}
                 onChange={(e) => onSelectModel(e.target.value || null)}
                 placeholder="e.g. gpt-4o, gemini-2.5-pro, qwen2.5-vl"
-                className="w-full rounded-lg border border-slate-700 bg-[#0b1018] px-3 py-2 text-xs font-mono text-slate-100 placeholder:text-slate-600 focus:border-cyan-400 focus:outline-none"
+                className="w-full rounded-[2px] border border-[#2c2f36] bg-[#16181c] px-3 py-2 text-xs font-mono text-[#f2ede0] placeholder:text-[#5c5950] focus:border-[#f5b82e] focus:outline-none"
               />
-              <p className="text-[10px] text-slate-500">
+              <p className="text-[10px] text-[#9a9486]">
                 Enter any vision-capable model ID supported by your custom
                 OpenAI-compatible endpoint.
               </p>
@@ -370,16 +370,16 @@ export function SettingsModal({
         </div>
 
         {/* Custom API Key Override (Progressive Disclosure) */}
-        <div className="rounded-xl border border-slate-800 bg-[#06090f] p-4 space-y-3">
+        <div className="rounded-[3px] border border-[#2c2f36] bg-[#0a0b0d] p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => setShowCustomKeyForm((v) => !v)}
-              className="inline-flex items-center gap-1.5 text-[11px] font-mono text-slate-300 hover:text-cyan-300 cursor-pointer"
+              className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[#d6d0c2] hover:text-[#f5b82e] cursor-pointer"
             >
-              <KeyRound className="h-3.5 w-3.5 text-cyan-300" />
+              <KeyRound className="h-3.5 w-3.5 text-[#f5b82e]" />
               <span>USE MY OWN API KEY</span>
-              <span className="text-slate-500">
+              <span className="text-[#9a9486]">
                 {showCustomKeyForm ? "▾" : "▸"}
               </span>
             </button>
@@ -388,7 +388,7 @@ export function SettingsModal({
                 type="button"
                 onClick={handleClearCustomKey}
                 disabled={saving}
-                className="text-[11px] font-mono text-amber-300 hover:text-amber-200 cursor-pointer"
+                className="text-[11px] font-mono text-[#f5b82e] hover:text-[#ffc745] cursor-pointer"
               >
                 Clear Custom Key
               </button>
@@ -406,7 +406,7 @@ export function SettingsModal({
                     ? "Custom key active (enter new key to replace)"
                     : "pk_live_... or OpenAI-compatible key"
                 }
-                className="w-full rounded-lg border border-slate-700 bg-[#0b1018] px-3 py-2 text-xs font-mono text-slate-100 placeholder:text-slate-600 focus:border-cyan-400 focus:outline-none"
+                className="w-full rounded-[2px] border border-[#2c2f36] bg-[#16181c] px-3 py-2 text-xs font-mono text-[#f2ede0] placeholder:text-[#5c5950] focus:border-[#f5b82e] focus:outline-none"
               />
 
               <input
@@ -414,22 +414,22 @@ export function SettingsModal({
                 value={baseURL}
                 onChange={(e) => setBaseURL(e.target.value)}
                 placeholder="https://publikhq.com/api/v1"
-                className="w-full rounded-lg border border-slate-700 bg-[#0b1018] px-3 py-2 text-xs font-mono text-slate-100 placeholder:text-slate-600 focus:border-cyan-400 focus:outline-none"
+                className="w-full rounded-[2px] border border-[#2c2f36] bg-[#16181c] px-3 py-2 text-xs font-mono text-[#f2ede0] placeholder:text-[#5c5950] focus:border-[#f5b82e] focus:outline-none"
               />
 
               <button
                 type="submit"
                 disabled={saving}
-                className="w-full rounded-lg bg-cyan-400 px-3 py-2 text-xs font-semibold text-[#05070b] transition hover:bg-cyan-300 cursor-pointer disabled:opacity-50"
+                className="w-full rounded-[2px] bg-[#f5b82e] px-3 py-2 text-[11px] font-mono font-semibold uppercase tracking-wider text-[#11100b] transition hover:bg-[#ffc745] cursor-pointer disabled:opacity-50"
               >
                 {saving ? "Saving..." : "Save Custom Key"}
               </button>
             </form>
           )}
 
-          {error && <p className="text-xs text-rose-400">{error}</p>}
+          {error && <p className="text-xs text-[#e0563c]">{error}</p>}
           {savedNotice && (
-            <p className="flex items-center gap-1.5 text-xs text-emerald-300">
+            <p className="flex items-center gap-1.5 text-xs text-[#63c77a]">
               <CheckCircle2 className="h-3.5 w-3.5" />
               {savedNotice}
             </p>
@@ -438,14 +438,14 @@ export function SettingsModal({
 
         {/* Telemetry & Sign Out */}
         <div className="flex items-center justify-between gap-3 pt-1">
-          <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+          <label className="flex items-center gap-2 text-xs text-[#d6d0c2] cursor-pointer">
             <input
               type="checkbox"
               checked={wallet.telemetryEnabled}
               onChange={(e) => handleToggleTelemetry(e.target.checked)}
-              className="accent-cyan-400"
+              className="accent-[#f5b82e]"
             />
-            <Shield className="h-3.5 w-3.5 text-slate-400" />
+            <Shield className="h-3.5 w-3.5 text-[#9a9486]" />
             <span>Anonymous Publik usage count</span>
           </label>
 
@@ -453,7 +453,7 @@ export function SettingsModal({
             type="button"
             onClick={handleSignOut}
             disabled={saving}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-300 hover:bg-rose-500/20 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#e0563c]/45 bg-[#e0563c]/10 px-3 py-1.5 text-xs font-mono text-[#e0563c] hover:bg-[#e0563c]/20 cursor-pointer"
           >
             <LogOut className="h-3.5 w-3.5" />
             <span>Disconnect</span>
